@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 
 import { CFG, DAY, parseAgoMinutes, fmtAgo, parseCssColor, esc } from '../src/runtime/config.js';
-import { createStateStore } from '../src/runtime/state.js';
-import { GROUPS } from '../src/runtime/render.js';
+import { createStateStore, GROUPS } from '../src/runtime/state.js';
+import { createRenderer } from '../src/runtime/render.js';
 import { serializeElectronMenu } from '../src/runtime/overlays.js';
 import { bundleRuntime, loadAssets } from '../src/cli/bundle.mjs';
 import { pickPageTarget } from '../src/cli/cdp.mjs';
@@ -174,4 +174,55 @@ test('Electron native menu serializer & stage group hold rules', () => {
   assert.equal(serialized[3].label, '放进夹子  (H)');
   cbMap.get('copy-name')();
   assert.equal(called, 'copy-name');
+});
+
+test('staged conversations collapse into unique-per-status branch pills with downward popover list', () => {
+  const live = {
+    projects: [{ id: 'p1', name: 'acme-web' }],
+    convs: [
+      { id: 'c1', p: 'p1', t: 'Task 1', s: 'attention', ago: 0 },
+      { id: 'c2', p: 'p1', t: 'Task 2', s: 'running', ago: 1 },
+      { id: 'c3', p: 'p1', t: 'Task 3', s: 'running', ago: 2 },
+      { id: 'c4', p: 'p1', t: 'Task 4', s: 'ready', ago: 3 },
+      { id: 'c5', p: 'p1', t: 'Task 5', s: 'running', ago: 4 },
+      { id: 'c6', p: 'p1', t: 'Task 6', s: 'running', ago: 5 },
+      { id: 'c7', p: 'p1', t: 'Idle Normal', s: 'idle', ago: 60 },
+    ],
+  };
+  const store = createStateStore(() => live, null);
+  store.S.open = 'c2';
+  let railPop = null;
+  const renderer = createRenderer({ store, getLive: () => live, getPop: () => null, getRailPop: () => railPop });
+
+  assert.equal(store.isStaged(live.convs[0]), true);
+  assert.equal(store.isStaged(live.convs[6]), false);
+
+  const html = renderer.renderScroll();
+  // 活跃会话只在顶部 stage 渲染实体行，不在树内 tree:* 重复渲染
+  assert.ok(html.includes('data-key="stage:c1"'));
+  assert.ok(!html.includes('data-key="tree:c1"'));
+  assert.ok(html.includes('data-key="tree:c7"'));
+
+  // 每种状态图标至多 1 枚（待处理 1、运行中 4、待验收 1 → 共 3 枚），不推挤树内行
+  assert.ok(html.includes('class="as-rail"'));
+  assert.equal((html.match(/class="as-mdot /g) || []).length, 3);
+  assert.ok(html.includes('class="as-mdot s-run cur" data-rail-pid="p1" data-rail-gid="running"'));
+  assert.ok(html.includes('<span class="as-mc">4</span>'));
+
+  // 打开某状态图标的向下浮层时：对应图标带 .on，浮层内渲染该状态全部对话列表
+  railPop = { pid: 'p1', gid: 'running', pinned: true };
+  const onHtml = renderer.renderScroll();
+  assert.ok(onHtml.includes('class="as-mdot s-run cur on"'));
+  const runningItems = live.convs.filter((c) => store.stageGroupOf(c) === 'running');
+  const popHtml = renderer.renderRailPopHtml(runningItems, 'p1', 'running');
+  assert.ok(popHtml.includes('class="as-rpop-arrow"'));
+  assert.ok(popHtml.includes('acme-web · 4'));
+  assert.equal((popHtml.match(/class="as-rpop-row /g) || []).length, 4);
+  assert.ok(popHtml.includes('class="as-rpop-row s-run open" data-cid="c2"'));
+
+  // 折叠项目时不输出微点轨，且项目行无 rollup 徽标
+  store.S.modes.p1 = 'collapsed';
+  const collapsedHtml = renderer.renderScroll();
+  assert.ok(!collapsedHtml.includes('class="as-rail'));
+  assert.ok(!collapsedHtml.includes('as-rollup'));
 });

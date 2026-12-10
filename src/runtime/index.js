@@ -34,6 +34,7 @@ export function createInstance() {
   let styleEl = null;
   let rootEl = null;
   let popEl = null;
+  let railPopEl = null;
   let ctxEl = null;
   let tipEl = null;
   let nativeBarEl = null;
@@ -52,6 +53,12 @@ export function createInstance() {
   let popHoverT = null;
   let popCloseT = null;
   let popBusy = false;
+  let railPop = null; // { pid, gid } | null
+  let railPopSig = '';
+  let railHoverT = null;
+  let railCloseT = null;
+  let railParkT = null;
+  let railSuppressKey = ''; // 点击图标跳转后抑制同一微点再次触发悬停，直到鼠标移出
   let sw = null;
   let suppressClick = false;
   let undoSnap = null;
@@ -67,6 +74,7 @@ export function createInstance() {
     store,
     getLive: () => live,
     getPop: () => pop,
+    getRailPop: () => railPop,
   });
 
   const overlays = createOverlays({
@@ -154,6 +162,8 @@ export function createInstance() {
     beforeStart: () => {
       swipe.closeSwipe();
       clearTimeout(popHoverT);
+      clearTimeout(railHoverT);
+      closeRailPop();
     },
     onDrop: (cid) => clipToggle(cid),
     onCancel: () => render(),
@@ -166,6 +176,7 @@ export function createInstance() {
     clearTimeout(popCloseT);
     clearTimeout(popHoverT);
     if (!store.clipOf(pid).length) return;
+    if (railPop) closeRailPop({ skipRender: true });
     pop = { pid, pinned, kb, sel: 0 };
     render();
   }
@@ -235,6 +246,172 @@ export function createInstance() {
     setTimeout(() => { popBusy = false; fn(); }, CFG.POP_LEAVE_MS + stagger(rows.length - 1));
   }
 
+  /* ---------- 树枝状态向下浮层（交互同待归档 📎，弹出在图标正下方） ---------- */
+  function railPopItems(pid, gid) {
+    const p = store.P(pid);
+    if (!p) return [];
+    const parked = store.isProjParked(p);
+    if (parked) {
+      if (!S.drawer || !S.pexp[pid]) return [];
+    } else if (store.modeOf(pid) === 'collapsed') {
+      return [];
+    }
+    const pool = parked ? store.convsOf(pid) : store.mainOf(pid);
+    return pool.filter((c) => store.stageGroupOf(c) === gid).sort((a, b) => a.ago - b.ago);
+  }
+
+  function hideRailPopDom(immediate = false) {
+    railPopSig = '';
+    if (!railPopEl) return;
+    if (immediate) {
+      clearTimeout(railParkT);
+      railParkT = null;
+      railPopEl.classList.remove('show', 'above', 'notop');
+      railPopEl.style.left = '-9999px';
+      railPopEl.style.top = '-9999px';
+      return;
+    }
+    const wasShown = railPopEl.classList.contains('show');
+    railPopEl.classList.remove('show', 'notop');
+    if (!wasShown && railPopEl.style.left === '-9999px') return;
+    if (!wasShown && railParkT) return;
+    clearTimeout(railParkT);
+    // 等待淡出过渡结束后再移出视口，避免生硬闪断，同时收起期间 pointer-events 已禁用
+    railParkT = setTimeout(() => {
+      railParkT = null;
+      if (!railPop && railPopEl && !railPopEl.classList.contains('show')) {
+        railPopEl.classList.remove('above');
+        railPopEl.style.left = '-9999px';
+        railPopEl.style.top = '-9999px';
+      }
+    }, 200);
+  }
+
+  function syncRailDotOnState() {
+    if (!rootEl) return;
+    rootEl.querySelectorAll('.as-mdot.on').forEach((el) => {
+      el.classList.remove('on');
+      el.setAttribute('aria-expanded', 'false');
+    });
+    if (railPop) {
+      const dot = rootEl.querySelector(
+        `.as-mdot[data-rail-pid="${CSS.escape(railPop.pid)}"][data-rail-gid="${CSS.escape(railPop.gid)}"]`
+      );
+      if (dot) {
+        dot.classList.add('on');
+        dot.setAttribute('aria-expanded', 'true');
+      }
+    }
+  }
+
+  function openRailPop(pid, gid) {
+    clearTimeout(railCloseT);
+    clearTimeout(railHoverT);
+    clearTimeout(railParkT);
+    railParkT = null;
+    if (!railPopItems(pid, gid).length) return;
+    if (pop) closePop();
+    railPop = { pid, gid };
+    syncRailDotOnState();
+    renderRailPop();
+  }
+
+  function closeRailPop({ skipRender = false, immediate = false } = {}) {
+    clearTimeout(railHoverT);
+    clearTimeout(railCloseT);
+    if (!railPop) {
+      if (immediate) hideRailPopDom(true);
+      return;
+    }
+    railPop = null;
+    hideRailPopDom(immediate);
+    if (!skipRender) syncRailDotOnState();
+  }
+
+  function scheduleRailPopClose() {
+    clearTimeout(railCloseT);
+    railCloseT = setTimeout(() => {
+      if (railPop) closeRailPop();
+    }, CFG.POP_CLOSE_MS);
+  }
+
+  function jumpToRailConv(cid, gid) {
+    if (S.q.trim()) closeSearch({ clear: true });
+    if (gid && S.gc[gid]) S.gc[gid] = false;
+    S.sel = `stage:${cid}`;
+    closeRailPop({ skipRender: true });
+    openConvInNative(cid);
+  }
+
+  function renderRailPop(opts = {}) {
+    if (!railPopEl) return;
+    if (!railPop || S.q.trim()) {
+      railPop = null;
+      hideRailPopDom();
+      return;
+    }
+    const { pid, gid } = railPop;
+    const items = railPopItems(pid, gid);
+    const dot = rootEl?.querySelector(
+      `.as-mdot[data-rail-pid="${CSS.escape(pid)}"][data-rail-gid="${CSS.escape(gid)}"]`
+    );
+    if (!items.length || !dot) {
+      railPop = null;
+      hideRailPopDom();
+      return;
+    }
+    const r = dot.getBoundingClientRect();
+    const scrollEl = rootEl.querySelector('.as-scroll');
+    const inScroll = scrollEl && scrollEl.contains(dot);
+    if (inScroll) {
+      const sc = scrollEl.getBoundingClientRect();
+      if (r.bottom < sc.top + 2 || r.top > sc.bottom - 2) {
+        railPop = null;
+        hideRailPopDom();
+        return;
+      }
+    }
+
+    const html = renderer.renderRailPopHtml(items, pid, gid);
+    if (html !== railPopSig) {
+      const st = railPopEl.querySelector('.as-rpop-list')?.scrollTop || 0;
+      railPopEl.innerHTML = html;
+      railPopSig = html;
+      const nl = railPopEl.querySelector('.as-rpop-list');
+      if (nl) nl.scrollTop = st;
+    }
+
+    const opening = !railPopEl.classList.contains('show');
+    const sb = rootEl.getBoundingClientRect();
+    const w = clamp(Math.round(sb.width - 16), 216, 296);
+    railPopEl.style.width = w + 'px';
+    const h = railPopEl.offsetHeight;
+    const left = clamp(Math.round(sb.left + 8), 8, innerWidth - w - 8);
+    let top = Math.round(r.bottom + 7);
+    let above = false;
+    if (top + h > innerHeight - 8 && r.top - h - 7 >= 8) {
+      top = Math.round(r.top - h - 7);
+      above = true;
+    } else {
+      top = clamp(top, 8, Math.max(8, innerHeight - h - 8));
+    }
+    const ax = clamp(Math.round(r.left + r.width / 2 - left - 5), 12, Math.max(12, w - 22));
+
+    if (opening || opts.instant) railPopEl.classList.add('notop');
+    railPopEl.classList.toggle('above', above);
+    railPopEl.style.left = left + 'px';
+    railPopEl.style.top = top + 'px';
+    railPopEl.style.setProperty('--ax', ax + 5 + 'px');
+    const arrow = railPopEl.querySelector('.as-rpop-arrow');
+    if (arrow) arrow.style.left = ax + 'px';
+    if (opening) {
+      void railPopEl.offsetWidth;
+      railPopEl.classList.add('show');
+      overlays.hideTip();
+    }
+    if (opening || opts.instant) requestAnimationFrame(() => railPopEl?.classList.remove('notop'));
+  }
+
   /* ---------- 渲染与焦点管理 ---------- */
   const rowsList = () => [...rootEl.querySelectorAll('[data-key]')];
 
@@ -295,7 +472,7 @@ export function createInstance() {
     if (!sidebarRoot || !rootEl) return;
     const sampled = DOMAdapter.sampleTheme(sidebarRoot);
     themeMode = sampled.theme;
-    [rootEl, popEl, ctxEl, tipEl, nativeBarEl].forEach((el) => {
+    [rootEl, popEl, railPopEl, ctxEl, tipEl, nativeBarEl].forEach((el) => {
       if (!el) return;
       el.setAttribute('data-as-theme', sampled.theme);
       el.style.setProperty('--as-solid', sampled.solid);
@@ -309,6 +486,10 @@ export function createInstance() {
 
   function render() {
     if (unmounted || !rootEl || renamingConvId) return;
+    if (railPop && (S.q.trim() || !railPopItems(railPop.pid, railPop.gid).length)) {
+      railPop = null;
+      hideRailPopDom();
+    }
     syncThemeTokens();
     syncTopbar();
     const nextScroll = renderer.renderScroll();
@@ -339,6 +520,7 @@ export function createInstance() {
     }
     fixSel();
     renderPop();
+    renderRailPop();
     swipe.reapplyOpen();
     store.saveState();
   }
@@ -938,6 +1120,7 @@ export function createInstance() {
     nativeShown = show;
     if (show) {
       closePop();
+      closeRailPop({ skipRender: true, immediate: true });
       overlays.hideCtx();
       overlays.hideTip();
       nativeSlot.removeAttribute(CFG.HIDDEN_ATTR);
@@ -978,6 +1161,7 @@ export function createInstance() {
       if (!e.target.closest('input')) rootEl.focus({ preventScroll: true });
     });
     on(popEl, 'mousedown', (e) => e.preventDefault());
+    on(railPopEl, 'mousedown', (e) => e.preventDefault());
 
     on(rootEl, 'click', (e) => {
       if (suppressClick) { suppressClick = false; return; }
@@ -990,10 +1174,24 @@ export function createInstance() {
         swipe.closeSwipe();
         if (onOpen) return;
       }
+      const mdot = e.target.closest('.as-mdot[data-rail-pid][data-rail-gid]');
+      if (mdot) {
+        overlays.hideTip();
+        const pid = mdot.dataset.railPid;
+        const gid = mdot.dataset.railGid;
+        railSuppressKey = `${pid}:${gid}`;
+        const items = railPopItems(pid, gid);
+        if (items.length) jumpToRailConv(items[0].id, gid);
+        else closeRailPop();
+        return;
+      }
       const a = e.target.closest('[data-action]');
       if (a) { doAction(a.dataset.action, a.dataset.id); return; }
       const r = e.target.closest('[data-key]');
-      if (r) activate(r);
+      if (r) {
+        if (railPop) closeRailPop({ skipRender: true });
+        activate(r);
+      }
     });
 
     on(rootEl, 'contextmenu', (e) => {
@@ -1009,6 +1207,18 @@ export function createInstance() {
       overlays.showCtx(buildCtxItems(t, r.dataset.key), e.clientX, e.clientY);
     }, { capture: true });
 
+    on(railPopEl, 'contextmenu', (e) => {
+      const row = e.target.closest('.as-rpop-row[data-cid]');
+      if (!row) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
+      const cid = row.dataset.cid;
+      const rowKey = `stage:${cid}`;
+      S.sel = rowKey;
+      overlays.showCtx(buildCtxItems({ type: 'c', id: cid }, rowKey), e.clientX, e.clientY);
+    }, { capture: true });
+
     on(window, 'focus', syncReadyBlurTimers);
     on(window, 'blur', syncReadyBlurTimers);
     on(document, 'visibilitychange', syncReadyBlurTimers);
@@ -1019,6 +1229,9 @@ export function createInstance() {
       if (overlays.isCtxOpen() && !e.target.closest('#' + CFG.CTX_ID)) overlays.hideCtx();
       if (swipe.hasOpen() && !e.target.closest('#' + CFG.ROOT_ID)) swipe.closeSwipe();
       if (pop && pop.pinned && !e.target.closest('#' + CFG.POP_ID) && !e.target.closest('.as-clipb')) closePop();
+      if (railPop && !e.target.closest('#' + CFG.RAIL_POP_ID) && !e.target.closest('.as-mdot') && !e.target.closest('#' + CFG.CTX_ID)) {
+        closeRailPop();
+      }
     });
 
     on(document, 'mouseover', overlays.onTipOver);
@@ -1027,6 +1240,19 @@ export function createInstance() {
 
     on(rootEl, 'mouseover', (e) => {
       if (document.body.classList.contains('agy-as-dragging')) return;
+      const dot = e.target.closest('.as-mdot[data-rail-pid][data-rail-gid]');
+      if (dot) {
+        const pid = dot.dataset.railPid;
+        const gid = dot.dataset.railGid;
+        const key = `${pid}:${gid}`;
+        if (railSuppressKey === key) return;
+        clearTimeout(railCloseT);
+        if (railPop && railPop.pid === pid && railPop.gid === gid) return;
+        clearTimeout(railHoverT);
+        railHoverT = setTimeout(() => openRailPop(pid, gid), railPop ? 0 : CFG.POP_HOVER_MS);
+        return;
+      }
+      if (railSuppressKey) railSuppressKey = '';
       const b = e.target.closest('.as-clipb');
       if (!b || b.classList.contains('empty')) return;
       clearTimeout(popCloseT);
@@ -1035,11 +1261,28 @@ export function createInstance() {
       popHoverT = setTimeout(() => openPop(b.dataset.id), pop ? 0 : CFG.POP_HOVER_MS);
     });
     on(rootEl, 'mouseout', (e) => {
+      const dot = e.target.closest('.as-mdot[data-rail-pid][data-rail-gid]');
+      if (dot) {
+        if (e.relatedTarget && (dot.contains(e.relatedTarget) || e.relatedTarget.closest?.('#' + CFG.RAIL_POP_ID))) return;
+        const key = `${dot.dataset.railPid}:${dot.dataset.railGid}`;
+        if (railSuppressKey === key) railSuppressKey = '';
+        clearTimeout(railHoverT);
+        if (railPop) scheduleRailPopClose();
+        return;
+      }
       const b = e.target.closest('.as-clipb');
       if (!b) return;
       if (e.relatedTarget && (b.contains(e.relatedTarget) || e.relatedTarget.closest?.('#' + CFG.POP_ID))) return;
       clearTimeout(popHoverT);
       if (pop && !pop.pinned) schedulePopClose();
+    });
+    on(railPopEl, 'mouseenter', () => clearTimeout(railCloseT));
+    on(railPopEl, 'mouseleave', () => { if (railPop) scheduleRailPopClose(); });
+    on(railPopEl, 'click', (e) => {
+      if (suppressClick) { suppressClick = false; return; }
+      const row = e.target.closest('.as-rpop-row[data-cid]');
+      if (!row || !railPop) return;
+      jumpToRailConv(row.dataset.cid, row.dataset.gid);
     });
     on(popEl, 'mouseenter', () => clearTimeout(popCloseT));
     on(popEl, 'mouseleave', () => { if (pop && !pop.pinned) schedulePopClose(); });
@@ -1120,6 +1363,7 @@ export function createInstance() {
     on(drawerEl, 'wheel', swipe.onWheel, { passive: false });
     on(scrollEl, 'scroll', () => {
       if (pop) renderPop({ instant: true });
+      if (railPop) closeRailPop();
       if (swipe.hasOpen() && !swipe.isWheelActive() && !(sw && sw.on) && Math.abs(scrollEl.scrollTop - swipe.getOpenScrollTop()) > CFG.SCROLL_CLOSE_PX) {
         swipe.closeSwipe();
       }
@@ -1136,7 +1380,10 @@ export function createInstance() {
         syncTopbar();
       }
     });
-    on(window, 'resize', () => { if (pop) renderPop({ instant: true }); });
+    on(window, 'resize', () => {
+      if (pop) renderPop({ instant: true });
+      if (railPop) renderRailPop({ instant: true });
+    });
 
     on(document, 'keydown', (e) => {
       const mod = e.metaKey || e.ctrlKey;
@@ -1151,16 +1398,18 @@ export function createInstance() {
         e.preventDefault();
         if (nativeShown) setNativeVisible(false);
         closePop();
+        closeRailPop();
         openSearch({ select: true });
         return;
       }
 
-      const inSidebar = Boolean(activeEl && (rootEl.contains(activeEl) || popEl.contains(activeEl)));
+      const inSidebar = Boolean(activeEl && (rootEl.contains(activeEl) || popEl.contains(activeEl) || railPopEl?.contains(activeEl)));
 
       if (e.key === 'Escape') {
         if (overlays.isCtxOpen()) { e.preventDefault(); overlays.hideCtx(); return; }
         if (swipe.hasOpen()) { e.preventDefault(); swipe.closeSwipe(); return; }
         if (pop) { e.preventDefault(); closePop(); return; }
+        if (railPop) { e.preventDefault(); closeRailPop(); return; }
         if (inInput || searchOpen || S.q) {
           e.preventDefault();
           closeSearch({ clear: true });
@@ -1341,6 +1590,10 @@ export function createInstance() {
     popEl.id = CFG.POP_ID;
     document.body.appendChild(popEl);
 
+    railPopEl = document.createElement('div');
+    railPopEl.id = CFG.RAIL_POP_ID;
+    document.body.appendChild(railPopEl);
+
     ctxEl = document.createElement('div');
     ctxEl.id = CFG.CTX_ID;
     document.body.appendChild(ctxEl);
@@ -1367,6 +1620,9 @@ export function createInstance() {
     clearTimeout(syncTimer);
     clearTimeout(popHoverT);
     clearTimeout(popCloseT);
+    clearTimeout(railHoverT);
+    clearTimeout(railCloseT);
+    clearTimeout(railParkT);
     clearInterval(pollTimer);
     swipe.dispose();
     overlays.dispose();
@@ -1374,11 +1630,11 @@ export function createInstance() {
     cleanups.forEach((fn) => { try { fn(); } catch {} });
     cleanups = [];
     document.body.classList.remove('agy-as-dragging');
-    [CFG.ROOT_ID, CFG.POP_ID, CFG.CTX_ID, CFG.TIP_ID, CFG.GHOST_ID, CFG.NATIVE_BAR_ID, CFG.STYLE_ID].forEach((id) => {
+    [CFG.ROOT_ID, CFG.POP_ID, CFG.RAIL_POP_ID, CFG.CTX_ID, CFG.TIP_ID, CFG.GHOST_ID, CFG.NATIVE_BAR_ID, CFG.STYLE_ID].forEach((id) => {
       document.getElementById(id)?.remove();
     });
     document.querySelectorAll(`[${CFG.HIDDEN_ATTR}]`).forEach((el) => el.removeAttribute(CFG.HIDDEN_ATTR));
-    rootEl = popEl = ctxEl = tipEl = nativeBarEl = styleEl = nativeSlot = sidebarRoot = null;
+    rootEl = popEl = railPopEl = ctxEl = tipEl = nativeBarEl = styleEl = nativeSlot = sidebarRoot = null;
   }
 
   function inspect() {
@@ -1422,7 +1678,7 @@ export function installGlobalApi(target = typeof window !== 'undefined' ? window
         target.__agySidebarActive.unmount();
         target.__agySidebarActive = null;
       } else {
-        [CFG.ROOT_ID, CFG.POP_ID, CFG.CTX_ID, CFG.TIP_ID, CFG.GHOST_ID, CFG.NATIVE_BAR_ID, CFG.STYLE_ID].forEach((id) => {
+        [CFG.ROOT_ID, CFG.POP_ID, CFG.RAIL_POP_ID, CFG.CTX_ID, CFG.TIP_ID, CFG.GHOST_ID, CFG.NATIVE_BAR_ID, CFG.STYLE_ID].forEach((id) => {
           document.getElementById(id)?.remove();
         });
         document.querySelectorAll(`[${CFG.HIDDEN_ATTR}]`).forEach((el) => el.removeAttribute(CFG.HIDDEN_ATTR));

@@ -3,6 +3,12 @@ import { CFG, DAY, MIN_MS, LOOSE } from './config.js';
 
 const STATE_ORDER = { attention: 0, running: 1, ready: 2, idle: 3, done: 4 };
 
+export const GROUPS = [
+  { id: 'attention', name: '待处理', pred: (c) => c.s === 'attention' || Boolean(c.holdAtt) },
+  { id: 'running', name: '运行中', pred: (c) => c.s === 'running' && !c.holdAtt },
+  { id: 'ready', name: '待验收', pred: (c, store) => c.s === 'ready' && !c.holdAtt && !store.isClipped(c) },
+];
+
 export function createDefaultState() {
   return {
     v: 1,
@@ -94,6 +100,16 @@ export function createStateStore(getLive, storage = typeof localStorage !== 'und
   const inMain = (c) => alive(c) && (isUrgent(c) || !isClipped(c));
   const inClip = (c) => alive(c) && !inMain(c);
 
+  const stageStoreRef = { isClipped };
+  const stageGroupOf = (c) => {
+    if (!alive(c)) return null;
+    for (let i = 0; i < GROUPS.length; i++) {
+      if (GROUPS[i].pred(c, stageStoreRef)) return GROUPS[i].id;
+    }
+    return null;
+  };
+  const isStaged = (c) => stageGroupOf(c) !== null;
+
   const byState = (a, b) => STATE_ORDER[a.s] - STATE_ORDER[b.s] || a.ago - b.ago;
 
   const convsOf = (pid) => getLive().convs.filter((c) => alive(c) && pidOf(c) === pid);
@@ -171,6 +187,8 @@ export function createStateStore(getLive, storage = typeof localStorage !== 'und
     isActive,
     isUrgent,
     isHot,
+    stageGroupOf,
+    isStaged,
     inMain,
     inClip,
     byState,

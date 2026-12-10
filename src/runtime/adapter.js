@@ -610,7 +610,7 @@ export const DOMAdapter = {
         t: info.title,
         s: status,
         ago,
-        bg: false,
+        bg: info.el.dataset.bg === 'true',
         nativeIconHtml: '',
         hint: info.hint,
         nativePin: section === 'pinned',

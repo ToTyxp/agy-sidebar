@@ -68,3 +68,19 @@ export function ring(c) {
     ? raw.replace('<svg ', `<svg data-tip="${ringTip(c)}" `)
     : raw.replace('<span ', `<span data-tip="${ringTip(c)}" `);
 }
+
+export function railDotIcon(c, groupId) {
+  if (groupId === 'attention') {
+    return `<svg class="as-att-star" width="9" height="9" viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><path d="M7 1.2c.3 2.9 1.9 4.5 4.8 4.8-2.9.3-4.5 1.9-4.8 4.8C6.7 7.9 5.1 6.3 2.2 6c2.9-.3 4.5-1.9 4.8-4.8Z"/></svg>`;
+  }
+  if (groupId === 'running') {
+    if (c.bg) {
+      return `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 5 6.8 8 3.5 11"/><path d="M8.5 11h4" style="animation:agentStateCaret 2.8s ease-in-out infinite"/></svg>`;
+    }
+    const delays = ['0s', '-1.05s', '-0.35s', '-0.7s'];
+    return `<span class="as-mdots" aria-hidden="true">${delays
+      .map((d) => `<i style="animation-delay:${d}"></i>`)
+      .join('')}</span>`;
+  }
+  return `<svg width="10" height="10" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3.2 7.2 2.5 2.5 5.1-5.4"/></svg>`;
+}

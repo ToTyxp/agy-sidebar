@@ -5,6 +5,7 @@ export const CFG = {
   STYLE_ID: 'agy-as-style',
   ROOT_ID: 'agy-as-root',
   POP_ID: 'agy-as-pop',
+  RAIL_POP_ID: 'agy-as-rail-pop',
   CTX_ID: 'agy-as-ctx',
   TIP_ID: 'agy-as-tip',
   GHOST_ID: 'agy-as-ghost',

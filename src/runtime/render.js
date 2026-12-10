@@ -1,12 +1,7 @@
-/* AGY Sidebar Runtime — Pure HTML Template Renderers */
+/* AGY Sidebar Runtime — Pure HTML Template Renderers & FLIP Patch */
 import { CFG, DAY, LOOSE, esc, fmtAgo } from './config.js';
-import { ICONS, ring } from './icons.js';
-
-export const GROUPS = [
-  { id: 'attention', name: '待处理', pred: (c) => c.s === 'attention' || Boolean(c.holdAtt) },
-  { id: 'running', name: '运行中', pred: (c) => c.s === 'running' && !c.holdAtt },
-  { id: 'ready', name: '待验收', pred: (c, store) => c.s === 'ready' && !c.holdAtt && !store.isClipped(c) },
-];
+import { ICONS, ring, railDotIcon } from './icons.js';
+import { GROUPS } from './state.js';
 
 export function flipPatch(container, nextHtml, { enabled = true, durationMs = CFG.LIST_ANIM_MS } = {}) {
   const prevScrollTop = container.scrollTop;
@@ -17,21 +12,24 @@ export function flipPatch(container, nextHtml, { enabled = true, durationMs = CF
   let viewTop = 0;
   let viewBottom = 0;
 
+  const flipKey = (el) => el.dataset.flipKey || el.dataset.key;
+  const flipNodes = () => container.querySelectorAll('[data-key], [data-flip-key]');
+
   if (canAnimate) {
     const cr = container.getBoundingClientRect();
     viewTop = cr.top - 120;
     viewBottom = cr.bottom + 120;
     const measure = (key, el) => {
-      if (!el) return;
+      if (!el || !key) return;
       const r = el.getBoundingClientRect();
       if (r.bottom < viewTop || r.top > viewBottom) return;
       prevRects.set(key, r.top);
     };
     measure('__hr', container.querySelector('.as-hr'));
     measure('__sec', container.querySelector('.as-sec'));
-    container.querySelectorAll('[data-key]').forEach((row) => {
+    flipNodes().forEach((row) => {
       const target = row.closest('.as-sw') || row;
-      measure(row.dataset.key, target);
+      measure(flipKey(row), target);
     });
   }
 
@@ -42,7 +40,7 @@ export function flipPatch(container, nextHtml, { enabled = true, durationMs = CF
 
   const animated = [];
   const invert = (key, el, allowEnter) => {
-    if (!el) return;
+    if (!el || !key) return;
     const r = el.getBoundingClientRect();
     if (r.bottom < viewTop || r.top > viewBottom) return;
     if (prevRects.has(key)) {
@@ -62,10 +60,10 @@ export function flipPatch(container, nextHtml, { enabled = true, durationMs = CF
 
   invert('__hr', container.querySelector('.as-hr'), false);
   invert('__sec', container.querySelector('.as-sec'), false);
-  container.querySelectorAll('[data-key]').forEach((row) => {
-    const key = row.dataset.key;
+  flipNodes().forEach((row) => {
+    const key = flipKey(row);
     const target = row.closest('.as-sw') || row;
-    invert(key, target, key.startsWith('stage:') || key.startsWith('tree:'));
+    invert(key, target, key.startsWith('stage:') || key.startsWith('tree:') || key.startsWith('rail:'));
   });
 
   if (!animated.length) return;
@@ -86,19 +84,11 @@ export function flipPatch(container, nextHtml, { enabled = true, durationMs = CF
   }, durationMs + 40);
 }
 
-export function createRenderer({ store, getLive, getPop }) {
+export function createRenderer({ store, getLive, getPop, getRailPop = () => null }) {
   const { S } = store;
 
   const swWrap = (k, inner) =>
     `<div class="as-sw" data-sw="${k}"><div class="as-sw-l"></div><div class="as-sw-r"></div>${inner}</div>`;
-
-  function rollup(cs) {
-    const a = cs.filter((c) => c.s === 'attention').length;
-    const r = cs.filter((c) => c.s === 'running').length;
-    const d = cs.filter((c) => c.s === 'ready').length;
-    if (!a && !r && !d) return '';
-    return `<span class="as-rollup">${a ? `<span class="as-b att" data-tip="${a} 个待处理">▲ ${a}</span>` : ''}${r ? `<span class="as-b" data-tip="${r} 个运行中">◔ ${r}</span>` : ''}${d ? `<span class="as-b" data-tip="${d} 个待验收">✓ ${d}</span>` : ''}</span>`;
-  }
 
   function convRow(c, sec, indent, o = {}) {
     const key = `${sec}:${c.id}`;
@@ -108,7 +98,10 @@ export function createRenderer({ store, getLive, getPop }) {
     if (S.glass && !store.isHot(c)) cls.push('cold');
 
     const meta = o.noMeta ? '' : fmtAgo(c.ago);
-    const tail = o.tail ? `<span class="as-tail">${esc(store.projName(c))}</span>` : '';
+    const titleHtml = `<span class="as-title">${esc(c.t)}</span>`;
+    const labelsHtml = o.tail
+      ? `<span class="as-stage-labels">${titleHtml}<span class="as-tail">${esc(store.projName(c))}</span></span>`
+      : titleHtml;
     const subText = !o.noSub && c.s === 'attention' ? c.hint : '';
     const sub = subText ? `<div class="as-sub" style="padding-left:21px">${esc(subText)}</div>` : '';
     const pinned = store.isPinned(c);
@@ -116,7 +109,7 @@ export function createRenderer({ store, getLive, getPop }) {
     return swWrap(
       `c:${c.id}`,
       `<div class="${cls.join(' ')}" data-key="${esc(key)}" data-type="conv" data-id="${esc(c.id)}" style="padding-left:${indent}px">` +
-        `<div class="as-line">${o.noRing ? '' : ring(c)}<span class="as-title">${esc(c.t)}</span>${o.tagHtml || ''}${tail}` +
+        `<div class="as-line">${o.noRing ? '' : ring(c)}${labelsHtml}${o.tagHtml || ''}` +
         `${pinned ? ICONS.pin : ''}${meta ? `<span class="as-meta">${meta}</span>` : ''}</div>${sub}</div>`
     );
   }
@@ -140,14 +133,14 @@ export function createRenderer({ store, getLive, getPop }) {
       right =
         (store.isAutoParked(p)
           ? `<span class="as-tag" data-tip="自动搁置" data-tip-sub="主区为空且 ${CFG.STALE_DAYS} 天没动静；有新活动会自动回来">自动</span>`
-          : '') + (rollup(all) || ago);
+          : '') + ago;
     } else {
       const m = store.modeOf(p.id);
       open = m === 'active' && main.length > 0;
       const addBtn = p.loose
         ? ''
         : `<button type="button" class="as-padd" data-action="newconv" data-id="${esc(p.id)}" data-tip="在此项目新建对话">${ICONS.plus}</button>`;
-      right = addBtn + (m === 'collapsed' ? (rollup(main) || ago) : (main.length ? '' : ago));
+      right = addBtn + (m === 'collapsed' ? ago : (main.length ? '' : ago));
       right += clipBadge(p.id, clip.length);
     }
 
@@ -164,10 +157,89 @@ export function createRenderer({ store, getLive, getPop }) {
     );
   }
 
+  /**
+   * 树枝状态微点轨：同项目按状态去重，每种状态图标至多 1 枚（多条附数字）；
+   * 悬停延时 / 点击固定在图标正下方弹出浮层列表（与待归档 📎 交互一致）
+   */
+  function renderRail(pid, staged) {
+    if (!staged.length) return '';
+    const buckets = new Map();
+    for (let i = 0; i < staged.length; i++) {
+      const c = staged[i];
+      const gid = store.stageGroupOf(c) || 'running';
+      if (!buckets.has(gid)) buckets.set(gid, []);
+      buckets.get(gid).push(c);
+    }
+
+    const railPop = getRailPop();
+    const pills = [];
+
+    for (const g of GROUPS) {
+      const items = buckets.get(g.id);
+      if (!items || !items.length) continue;
+
+      const stCls = g.id === 'attention' ? 's-att' : (g.id === 'ready' ? 's-rdy' : 's-run');
+      const hasCur = items.some((c) => S.open === c.id);
+      const isOn = Boolean(railPop && railPop.pid === pid && railPop.gid === g.id);
+      const iconSample = g.id === 'running' ? { bg: items.every((c) => c.bg) } : items[0];
+      const countHtml = items.length > 1 ? `<span class="as-mc">${items.length}</span>` : '';
+
+      pills.push(
+        `<button type="button" class="as-mdot ${stCls}${hasCur ? ' cur' : ''}${isOn ? ' on' : ''}" ` +
+        `data-rail-pid="${esc(pid)}" data-rail-gid="${g.id}" aria-expanded="${isOn ? 'true' : 'false'}">` +
+        `${railDotIcon(iconSample, g.id)}${countHtml}</button>`
+      );
+    }
+
+    if (!pills.length) return '';
+    return `<div class="as-rail" data-flip-key="rail:${esc(pid)}" data-pid="${esc(pid)}">${pills.join('')}</div>`;
+  }
+
+  function renderRailPopHtml(items, pid, gid) {
+    const g = GROUPS.find((x) => x.id === gid) || GROUPS[1];
+    const stCls = gid === 'attention' ? 's-att' : (gid === 'ready' ? 's-rdy' : 's-run');
+    const iconSample = gid === 'running' ? { bg: items.every((c) => c.bg) } : items[0];
+    const rowsHtml = items
+      .map((c) => {
+        const cls = ['as-rpop-row', stCls];
+        if (S.open === c.id) cls.push('open');
+        const ago = fmtAgo(c.ago);
+        return (
+          `<div class="${cls.join(' ')}" data-cid="${esc(c.id)}" data-gid="${gid}">` +
+          `<div class="as-line"><span class="as-rpop-ico">${railDotIcon(c, gid)}</span>` +
+          `<span class="as-title">${esc(c.t)}</span>` +
+          `${ago ? `<span class="as-meta">${ago}</span>` : ''}</div></div>`
+        );
+      })
+      .join('');
+
+    return (
+      `<div class="as-rpop-arrow"></div>` +
+      `<div class="as-rpop-head ${stCls}"><span class="as-rpop-ico">${railDotIcon(iconSample, gid)}</span>` +
+      `<span class="as-pt">${esc(g.name)}</span>` +
+      `<span class="as-pp">${esc(store.P(pid)?.name || '项目')} · ${items.length}</span></div>` +
+      `<div class="as-rpop-list">${rowsHtml}</div>`
+    );
+  }
+
+  function renderTreeChildren(pid, convs, sec) {
+    const sorted = convs.slice().sort(store.byState);
+    const staged = [];
+    const normal = [];
+    for (let i = 0; i < sorted.length; i++) {
+      if (store.isStaged(sorted[i])) staged.push(sorted[i]);
+      else normal.push(sorted[i]);
+    }
+    return (
+      renderRail(pid, staged) +
+      normal.map((c) => convRow(c, sec, CFG.TREE_INDENT, { noSub: true, noRing: true })).join('')
+    );
+  }
+
   function projectBlock(p) {
     const h = projectRow(p, false);
     if (store.modeOf(p.id) === 'collapsed') return h;
-    return h + store.mainOf(p.id).sort(store.byState).map((c) => convRow(c, 'tree', CFG.TREE_INDENT, { noSub: true, noRing: true })).join('');
+    return h + renderTreeChildren(p.id, store.mainOf(p.id), 'tree');
   }
 
   function renderStage() {
@@ -233,9 +305,7 @@ export function createRenderer({ store, getLive, getPop }) {
       h += '<div class="as-drawer-body">';
       for (const p of pp) {
         h += projectRow(p, true);
-        if (S.pexp[p.id]) {
-          h += store.convsOf(p.id).sort(store.byState).map((c) => convRow(c, 'dr', CFG.TREE_INDENT, { noSub: true, noRing: true })).join('');
-        }
+        if (S.pexp[p.id]) h += renderTreeChildren(p.id, store.convsOf(p.id), 'dr');
       }
       h += '</div>';
     }
@@ -287,5 +357,5 @@ export function createRenderer({ store, getLive, getPop }) {
     );
   }
 
-  return { renderScroll, renderDrawer, renderPopHtml, buildShellHtml };
+  return { renderScroll, renderDrawer, renderPopHtml, renderRailPopHtml, buildShellHtml };
 }
