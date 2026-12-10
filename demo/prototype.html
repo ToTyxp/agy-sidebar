@@ -1,0 +1,1580 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AGY Sidebar Demo · 注意力 / 存储 / 搁置</title>
+<style>
+*{box-sizing:border-box}
+:root{
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","PingFang SC","Hiragino Sans GB","Helvetica Neue",sans-serif;
+  --mono:ui-monospace,"SF Mono",Menlo,monospace;
+  --label:rgba(0,0,0,.85);--label2:rgba(0,0,0,.52);--label3:rgba(0,0,0,.3);--label4:rgba(0,0,0,.16);
+  --sep:rgba(0,0,0,.09);--fill:rgba(0,0,0,.045);--fill2:rgba(0,0,0,.075);
+  --accent:#007aff;--amber:#e08600;--red:#e5383b;--park:#8e8e93;
+  --sidebar:rgba(236,236,241,.66);--solid:#ebebef;--canvas:#fff;--ink:#fff;--menu:rgba(246,246,248,.84);--pop:rgba(250,250,252,.96);
+  --selbg:color-mix(in srgb,var(--accent) 13%,transparent);--selline:color-mix(in srgb,var(--accent) 28%,transparent);
+  --shadow:0 30px 80px rgba(20,24,40,.28),0 0 0 .5px rgba(0,0,0,.14);
+}
+:root[data-theme=dark]{
+  --label:rgba(255,255,255,.88);--label2:rgba(255,255,255,.55);--label3:rgba(255,255,255,.32);--label4:rgba(255,255,255,.15);
+  --sep:rgba(255,255,255,.08);--fill:rgba(255,255,255,.06);--fill2:rgba(255,255,255,.1);
+  --accent:#0a84ff;--amber:#ffaa33;--red:#ff6b6b;
+  --sidebar:rgba(38,38,44,.58);--solid:#2b2b31;--canvas:#1c1c1e;--ink:#1c1c1e;--menu:rgba(44,44,50,.86);--pop:rgba(40,40,46,.97);
+  --selbg:color-mix(in srgb,var(--accent) 24%,transparent);--selline:color-mix(in srgb,var(--accent) 40%,transparent);
+  --shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 .5px rgba(255,255,255,.12);
+}
+html,body{height:100%;margin:0;overscroll-behavior:none}
+body{font:13px/1.35 var(--font);color:var(--label);-webkit-font-smoothing:antialiased;overflow:hidden;background:#d9dce4}
+.wallpaper{position:fixed;inset:0;background:
+  radial-gradient(40% 50% at 12% 20%,#f7b267 0,transparent 70%),
+  radial-gradient(45% 55% at 30% 85%,#7aa7ff 0,transparent 70%),
+  radial-gradient(40% 50% at 85% 25%,#c3a6ff 0,transparent 70%),
+  linear-gradient(135deg,#e9dfd3,#cfd8ea)}
+:root[data-theme=dark] .wallpaper{filter:brightness(.42) saturate(1.2)}
+.window{position:fixed;inset:24px;display:flex;border-radius:12px;overflow:hidden;box-shadow:var(--shadow)}
+
+/* ---------- Sidebar ---------- */
+.sidebar{position:relative;width:272px;flex:none;display:flex;flex-direction:column;background:var(--sidebar);
+  -webkit-backdrop-filter:blur(30px) saturate(180%);backdrop-filter:blur(30px) saturate(180%);
+  border-right:.5px solid var(--sep);user-select:none;-webkit-user-select:none;cursor:default}
+.titlebar{height:38px;flex:none;display:flex;align-items:center;gap:8px;padding:0 14px}
+.titlebar i{width:12px;height:12px;border-radius:50%;background:#ff5f57;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.12)}
+.titlebar i:nth-child(2){background:#febc2e}.titlebar i:nth-child(3){background:#28c840}
+.lenses{flex:none;display:flex;justify-content:space-around;align-items:center;height:30px;margin:0 8px;border-bottom:.5px solid var(--sep)}
+.lens{position:relative;width:34px;height:24px;border:0;background:none;color:var(--label3);display:grid;place-items:center;border-radius:5px;cursor:default;padding:0}
+.lens:hover{color:var(--label2)}
+.lens.on{color:var(--accent)}
+.lens svg{width:16px;height:16px}
+.lens .dot{position:absolute;top:3px;right:7px;width:5px;height:5px;border-radius:50%;background:var(--amber)}
+.scroll{flex:1;overflow-y:auto;overflow-x:hidden;padding:4px 8px 10px;scrollbar-width:thin}
+.scroll::-webkit-scrollbar{width:8px}
+.scroll::-webkit-scrollbar-thumb{background:var(--label4);border-radius:4px;border:2px solid transparent;background-clip:padding-box}
+.sec{display:flex;align-items:center;height:26px;padding:8px 8px 0;font-size:11px;font-weight:600;color:var(--label3);letter-spacing:.02em}
+.sec .grow{flex:1;min-width:0;display:flex;align-items:center;gap:6px}
+.sec .act{font-weight:500;font-size:11px;color:var(--label3)}
+.sec .act:hover{color:var(--label2)}
+.hr{height:.5px;background:var(--sep);margin:8px 8px 2px}
+
+.sw{position:relative;border-radius:6px}
+.sw-l,.sw-r{position:absolute;inset:0;border-radius:6px;display:flex;align-items:center;padding:0 9px;opacity:0;pointer-events:none}
+.sw-r{justify-content:flex-end}
+.chip{display:inline-flex;align-items:center;justify-content:center;min-width:62px;height:22px;padding:0 10px;border-radius:11px;
+  font-size:12px;font-weight:600;background:color-mix(in srgb,var(--accent) 14%,transparent);color:var(--accent);
+  transform:scale(calc(.8 + .2*var(--p,0)));transition:background .12s,color .12s}
+.chip.park{background:var(--fill2);color:var(--label2)}
+.chip.arch{background:color-mix(in srgb,var(--label) 11%,transparent);color:var(--label)}
+.sw.open .sw-l,.sw.open .sw-r{pointer-events:auto}
+.sw.open .sw-l:hover .chip{background:color-mix(in srgb,var(--accent) 24%,transparent)}
+.sw.open .sw-r:hover .chip{background:color-mix(in srgb,var(--label) 16%,transparent);color:var(--label)}
+.sw.open .sw-l:active .chip,.sw.open .sw-r:active .chip{transform:scale(.96)}
+.row{position:relative;min-height:28px;display:flex;flex-direction:column;justify-content:center;padding:0 8px;border-radius:6px;color:var(--label)}
+.row.swiping{background:var(--solid);box-shadow:0 0 0 .5px var(--sep)}
+.row.swiping.sel{background:linear-gradient(var(--selbg),var(--selbg)),var(--solid)}
+.row.anim{transition:transform .22s cubic-bezier(.2,.8,.2,1)}
+.line{display:flex;align-items:center;gap:7px;height:28px;min-width:0}
+.title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.meta,.tail{flex:none;font-size:11px;color:var(--label3);font-variant-numeric:tabular-nums}
+.tail{max-width:86px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sub{height:16px;margin:-6px 0 6px;font-size:11px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row.open{background:var(--fill2)}
+/* 选中：浅色调胶囊 + 极细描边，不整块涂蓝 */
+.row.sel{background:var(--selbg);box-shadow:inset 0 0 0 .5px var(--selline)}
+.row.sel .title{color:var(--label)!important}
+.ring{flex:none;width:14px;height:14px;display:block}
+.st-att{color:var(--amber)}
+.st-run,.st-ver,.st-rdy{color:var(--label2)}
+.st-idle,.st-done{color:var(--label3)}
+.spin{animation:spin 1.1s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.ico{flex:none;width:14px;height:14px;color:var(--label2)}
+span.ico{display:flex}
+span.ico svg{width:14px;height:14px}
+.chev{flex:none;width:10px;height:10px;color:var(--label3);transition:transform .15s;margin-right:-2px}
+.chev.down{transform:rotate(90deg)}
+.prow.quiet .title{color:var(--label2)}
+.prow.quiet .ico{color:var(--label3)}
+.rollup{display:flex;gap:7px;flex:none}
+.b{font-size:11px;color:var(--label3);font-variant-numeric:tabular-nums}
+.b.att{color:var(--amber);font-weight:600}
+.more{min-height:24px}
+.more .line{height:24px}
+.more .title{font-size:11.5px;color:var(--label3)}
+.more:hover .title{color:var(--label2)}
+.ghead .title{font-weight:500}
+.cnt{font-size:11px;font-variant-numeric:tabular-nums;color:var(--label3);min-width:14px;text-align:right}
+.cnt.att{color:var(--amber);font-weight:600}
+.cnt.zero{color:var(--label4)}
+.empty{padding:8px;font-size:11.5px;color:var(--label3)}
+.pin{flex:none;width:10px;height:10px;color:var(--label3)}
+.mono{font-family:var(--mono);font-size:11.5px}
+.tag{font-size:10px;font-weight:500;color:var(--label3);border:.5px solid var(--label4);border-radius:3px;padding:0 3px;line-height:14px;flex:none}
+/* 待归档夹（项目内的小夹子） */
+.clipb{flex:none;display:flex;align-items:center;gap:2px;height:18px;padding:0 6px 0 4px;border-radius:9px;font-size:11px;color:var(--label3);font-variant-numeric:tabular-nums}
+.clipb svg{width:12px;height:12px}
+.clipb:hover{color:var(--label2);background:var(--fill)}
+.clipb.on{color:var(--label);background:var(--fill2)}
+.clipb{transition:transform .12s,background .12s}
+.clipb.empty{display:none}
+body.dragging .clipb.empty{display:flex}
+.clipb.drop{color:#fff!important;background:var(--accent)!important;transform:scale(1.15)}
+.prow.droprow{background:var(--fill2)}
+.sidebar.dropback{box-shadow:inset 0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent)}
+.dragsrc{opacity:.35}
+body.dragging,body.dragging *{cursor:grabbing!important}
+.ghost{position:fixed;z-index:60;pointer-events:none;display:flex;align-items:center;gap:7px;height:28px;max-width:260px;padding:0 10px;border-radius:7px;
+  background:var(--menu);-webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 8px 24px rgba(0,0,0,.22),0 0 0 .5px var(--sep);
+  font-size:12.5px;color:var(--label);transform:translate(12px,-50%)}
+.ghost .title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ghost .gl{flex:none;font-size:11px;color:var(--label3)}
+.ghost.ok .gl{color:var(--accent);font-weight:600}
+/* 待归档夹浮层 */
+.pop{position:fixed;z-index:40;width:310px;padding:6px;border-radius:10px;background:var(--pop);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
+  box-shadow:0 12px 36px rgba(0,0,0,.22),0 0 0 .5px var(--sep);display:block;user-select:none;-webkit-user-select:none;cursor:default;
+  visibility:hidden;opacity:0;pointer-events:none;transform:translateX(-6px) scale(.97);transform-origin:0 var(--ay,24px);
+  transition:opacity .12s ease,transform .14s ease,visibility 0s linear .14s,top .2s cubic-bezier(.2,.8,.2,1)}
+.pop.show{visibility:visible;opacity:1;pointer-events:auto;transform:none;
+  transition:opacity .14s ease,transform .2s cubic-bezier(.2,.9,.25,1.04),visibility 0s,top .2s cubic-bezier(.2,.8,.2,1)}
+.pop.notop{transition-property:opacity,transform,visibility}
+.pop-arrow{transition:top .2s cubic-bezier(.2,.8,.2,1)}
+.pop.notop .pop-arrow{transition:none}
+.pop-arrow{position:absolute;left:-6px;width:12px;height:12px;background:var(--pop);transform:rotate(45deg);box-shadow:-.5px .5px 0 var(--sep)}
+.pop-head{position:relative;display:flex;align-items:center;gap:6px;height:28px;padding:0 6px;font-size:12px}
+.pop-head svg{width:13px;height:13px;color:var(--label2)}
+.pop-head .pt{font-weight:600}
+.pop-head .pp{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--label3)}
+.pbtn{flex:none;border:0;border-radius:5px;padding:3px 8px;background:var(--fill2);color:var(--label);font:500 11px var(--font)}
+.pbtn:hover{background:var(--accent);color:#fff}
+.pop-list{position:relative;max-height:320px;overflow-y:auto;margin:2px 0}
+.pop-row{height:28px;overflow:hidden;border-radius:6px;padding:0 4px 0 6px;color:var(--label);
+  transition:height .18s ease,opacity .14s ease,transform .18s cubic-bezier(.2,.8,.2,1),background .12s}
+.pop-row.leaving{height:0!important;opacity:0;pointer-events:none}
+.pop-row.leaving.to-arch{transform:translateX(20px)}
+.pop-row.leaving.to-back{transform:translateX(-20px)}
+.pop-row .line{height:28px}
+.pop-row:hover{background:var(--fill)}
+.pop-row.open{background:var(--fill2)}
+.pop-row.sel{background:var(--selbg);box-shadow:inset 0 0 0 .5px var(--selline)}
+.pico{flex:none;width:22px;height:22px;border:0;border-radius:5px;background:none;color:var(--label4);display:grid;place-items:center;padding:0}
+.pico svg{width:13px;height:13px}
+.pop-row:hover .pico{color:var(--label2)}
+.pico:hover{background:var(--fill2);color:var(--label)!important}
+.pop-foot{position:relative;display:flex;align-items:center;gap:8px;min-height:30px;padding:4px 6px 0;border-top:.5px solid var(--sep);font-size:11px;color:var(--label3)}
+.pop-foot span{flex:1}
+/* 悬停说明 */
+.tip{position:fixed;z-index:80;left:0;top:0;max-width:240px;padding:5px 8px;border-radius:6px;background:rgba(36,36,40,.94);color:#fff;
+  font-size:11.5px;line-height:1.45;box-shadow:0 4px 14px rgba(0,0,0,.2);pointer-events:none;opacity:0;transform:translateY(2px);
+  transition:opacity .12s ease,transform .12s ease}
+.tip.show{opacity:1;transform:none}
+.tip b{font-weight:600}
+.tip .k{margin-left:6px;padding:0 4px;border-radius:3px;background:rgba(255,255,255,.16);font-size:10.5px}
+.tip .s{display:block;margin-top:1px;color:rgba(255,255,255,.7)}
+:root[data-theme=dark] .tip{background:rgba(236,236,240,.96);color:#1c1c1e}
+:root[data-theme=dark] .tip .k{background:rgba(0,0,0,.08)}
+:root[data-theme=dark] .tip .s{color:rgba(0,0,0,.6)}
+/* 冷却玻璃：12 小时内无活动的行像隔了一层磨砂玻璃，悬停或选中时恢复清晰 */
+.row.cold>.line{opacity:.5;filter:blur(.6px) saturate(.3);transition:opacity .18s,filter .18s}
+.row.cold:hover>.line,.row.cold.sel>.line{opacity:1;filter:none}
+.glass-demo{display:inline-flex;align-items:center;gap:6px;padding:2px 8px;border-radius:6px;background:var(--fill);opacity:.5;filter:blur(.6px) saturate(.3)}
+.drawer{flex:none;border-top:.5px solid var(--sep);padding:3px 8px}
+.drawer-body{max-height:34vh;overflow-y:auto;padding-bottom:4px}
+.dh .title{font-size:12px;color:var(--label2)}
+.filterbar{flex:none;height:38px;display:flex;align-items:center;gap:4px;padding:0 8px;border-top:.5px solid var(--sep)}
+.search{flex:1;position:relative;display:flex;align-items:center;height:24px;border-radius:6px;background:var(--fill);padding:0 6px 0 24px}
+.search svg{position:absolute;left:7px;width:12px;height:12px;color:var(--label3)}
+.search input{flex:1;min-width:0;border:0;outline:0;background:none;font:12px var(--font);color:var(--label)}
+.search input::placeholder{color:var(--label3)}
+.search:focus-within{box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 35%,transparent)}
+.search kbd{font:10.5px var(--font);color:var(--label3)}
+.tgl{width:26px;height:24px;border:0;border-radius:6px;background:none;color:var(--label3);display:grid;place-items:center;padding:0}
+.tgl svg{width:13px;height:13px}
+.tgl:hover{background:var(--fill)}
+.tgl.on{background:var(--fill2)}
+#tAtt.on{color:var(--amber)}
+#tRun.on{color:var(--accent)}
+.toast{position:absolute;left:10px;right:10px;bottom:46px;display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:8px;background:var(--menu);
+  -webkit-backdrop-filter:blur(20px);backdrop-filter:blur(20px);box-shadow:0 6px 24px rgba(0,0,0,.18),0 0 0 .5px var(--sep);
+  font-size:12px;opacity:0;transform:translateY(6px);transition:.2s;pointer-events:none;z-index:5}
+.toast.show{opacity:1;transform:none;pointer-events:auto}
+.toast .msg{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.toast button{border:0;background:none;color:var(--accent);font:600 12px var(--font);padding:0;cursor:default}
+
+/* ---------- Context menu ---------- */
+.ctx{position:fixed;z-index:50;min-width:190px;padding:5px;border-radius:8px;background:var(--menu);
+  -webkit-backdrop-filter:blur(24px) saturate(180%);backdrop-filter:blur(24px) saturate(180%);
+  box-shadow:0 10px 30px rgba(0,0,0,.22),0 0 0 .5px var(--sep);font-size:13px;display:none;user-select:none}
+.ctx.show{display:block}
+.ctx .it{display:flex;align-items:center;height:24px;padding:0 10px;border-radius:5px;color:var(--label)}
+.ctx .it span{flex:1}
+.ctx .it kbd{font:12px var(--font);color:var(--label3)}
+.ctx .it:hover{background:var(--accent);color:#fff}
+.ctx .it:hover kbd{color:rgba(255,255,255,.8)}
+.ctx .sepl{height:.5px;background:var(--sep);margin:4px 8px}
+
+/* ---------- Canvas (placeholder + demo panel) ---------- */
+.canvas{flex:1;min-width:0;background:var(--canvas);display:flex;flex-direction:column}
+.chead{height:38px;flex:none;display:flex;align-items:center;padding:0 20px;font-size:12px;color:var(--label2);border-bottom:.5px solid var(--sep);gap:6px;white-space:nowrap;overflow:hidden}
+.cbody{flex:1;overflow:auto;padding:28px 36px 48px}
+.cwrap{max-width:680px;margin:0 auto}
+.ctitle{font-size:20px;font-weight:650;margin:0 0 6px;letter-spacing:-.01em}
+.cstate{display:flex;align-items:center;gap:8px;color:var(--label2);font-size:12.5px;flex-wrap:wrap}
+.card{margin:16px 0;border-radius:10px;border:.5px solid var(--sep);padding:12px 14px;background:var(--fill)}
+.card.att{border-color:color-mix(in srgb,var(--amber) 45%,transparent);background:color-mix(in srgb,var(--amber) 8%,transparent)}
+.btn{font:500 12px var(--font);border:.5px solid var(--label4);background:var(--canvas);color:var(--label);border-radius:6px;padding:4px 10px;box-shadow:0 .5px 1px rgba(0,0,0,.08)}
+.btn.primary{background:var(--accent);color:#fff;border-color:transparent}
+.ph{height:140px;border-radius:10px;border:1px dashed var(--label4);display:grid;place-items:center;color:var(--label3);font-size:12px;margin:16px 0 8px}
+.panel h3{font-size:11px;font-weight:600;color:var(--label3);letter-spacing:.04em;margin:28px 0 10px}
+.kv{display:grid;grid-template-columns:max-content 1fr;gap:7px 16px;font-size:12.5px;color:var(--label2);align-items:baseline}
+.kv b{font-weight:600;color:var(--label)}
+.kv>.kbd{justify-self:start}
+.kbd{display:inline-block;min-width:18px;padding:0 5px;border-radius:4px;border:.5px solid var(--label4);background:var(--fill);font:11px var(--font);color:var(--label);text-align:center;line-height:18px}
+.ctl{display:flex;gap:14px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--label2)}
+.ctl label{display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;background:var(--fill2);border-radius:7px;padding:2px}
+.seg button{border:0;background:none;font:12px var(--font);color:var(--label2);padding:3px 10px;border-radius:5px}
+.seg button.on{background:var(--canvas);color:var(--label);box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.switch{appearance:none;-webkit-appearance:none;width:30px;height:18px;border-radius:9px;background:var(--label4);position:relative;transition:.2s;margin:0}
+.switch:checked{background:var(--accent)}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.25);transition:.2s}
+.switch:checked::after{left:14px}
+.legend{display:grid;grid-template-columns:repeat(2,1fr);gap:9px 20px;font-size:12.5px;color:var(--label2)}
+.legend div{display:flex;align-items:center;gap:8px}
+.note{font-size:12px;color:var(--label3);line-height:1.6}
+table.map{width:100%;border-collapse:collapse;font-size:12px}
+table.map td{padding:7px 0;border-bottom:.5px solid var(--sep);color:var(--label2);vertical-align:top}
+table.map td:first-child{color:var(--label);width:110px}
+code{font-family:var(--mono);font-size:11.5px}
+</style>
+</head>
+<body>
+<div class="wallpaper"></div>
+<div class="window">
+  <aside class="sidebar" id="sidebar">
+    <div class="titlebar"><i></i><i></i><i></i></div>
+    <nav class="lenses" id="lenses"></nav>
+    <div class="scroll" id="scroll"></div>
+    <div class="drawer" id="drawer"></div>
+    <div class="filterbar">
+      <label class="search">
+        <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><circle cx="5" cy="5" r="3.6"/><path d="m7.8 7.8 2.6 2.6"/></svg>
+        <input id="q" placeholder="筛选窗口 / 项目 / 分支" spellcheck="false" autocomplete="off"><kbd>⌘K</kbd>
+      </label>
+      <button class="tgl" id="tAtt" data-tip="只看需要你处理" data-tip-sub="再点一次取消"><svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"><path d="M7 1.8 12.6 11.9H1.4Z"/></svg></button>
+      <button class="tgl" id="tRun" data-tip="只看运行中" data-tip-sub="再点一次取消"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M7 7V3A4 4 0 0 1 11 7Z" fill="currentColor"/></svg></button>
+    </div>
+    <div class="toast" id="toast"></div>
+  </aside>
+  <main class="canvas" id="canvas"></main>
+</div>
+<div class="ctx" id="ctx"></div>
+<div class="pop" id="pop"></div>
+<div class="tip" id="tip"></div>
+
+<script>
+'use strict';
+/* =========================================================
+   配置（单一入口）
+   ========================================================= */
+const CFG = {
+  STORE_KEY: 'agy-sidebar-demo-v3',
+  STALE_DAYS: 3,               // 项目主区为空且最后活动超过 N 天 → 自动搁置
+  HOT_HOURS: 12,               // N 小时内有活动的会话保持清晰，其余毛玻璃
+  CLIP_AUTO_ARCHIVE_DAYS: 7,   // 在夹子里超过 N 天 → 自动正式归档
+  CLIP_QUICK_DAYS: 3,          // 浮层「归档 N 天以上的」
+  POP_HOVER_MS: 280,           // 悬停 📎 多久弹出浮层（已有浮层时切换到别的 📎 立即生效）
+  POP_CLOSE_MS: 300,           // 离开后多久收起（未固定时）
+  POP_LEAVE_MS: 180,           // 浮层里一行拿回 / 归档时的收起动画
+  TIP_DELAY_MS: 450,           // 悬停多久显示说明
+  TIP_WARM_MS: 700,            // 说明刚收起的 N ms 内移到别的图标，立即显示
+  DRAG_START: 6,               // 拖拽起步距离 px
+  SWIPE_REVEAL: 84,            // 滑开后露出的按钮区宽度 px（左右停靠点）
+  SWIPE_PROJECT: .25,          // 松手时沿运动方向前推「按钮宽 × N」再取最近停靠点（越大越容易滑开 / 收起）
+  SWIPE_RUBBER: .15,           // 撞到两端挡板后的阻尼
+  SWIPE_OVER_RAW: 28,          // 两端挡板外最多吃进的位移 px（约 4px 回弹）
+  NOTCH_PX: 18,                // 中间软挡板：手指继续推 N px 才越过（惯性推不过去）
+  NOTCH_GIVE: 6,               // 被中间挡板接住时最多让出的位移 px
+  NOTCH_ARM: .5,               // 从一侧回来时，曾滑开超过「按钮宽 × N」才启用中间挡板
+  INERTIA_STEPS: 4,            // 触控板：同向位移连续 N 次不增大
+  INERTIA_RATIO: .7,           //   且已降到峰值的 N 倍以下 → 判定为松手后的惯性
+  WHEEL_REACCEL: 1.6,          // 惯性期间同向位移突增 N 倍 = 手指又开始滑
+  WHEEL_QUIET_MS: 120,         // 触控板 N ms 无事件视为手势（含惯性）结束
+  WHEEL_REVERSE_MIN: 2,        // 吸附后出现 ≥N 的反向位移 = 手指新动作（惯性不会反向）
+  WHEEL_AXIS_RATIO: 1.2,       // 横向位移需大于竖向的 N 倍才算横扫
+  SCROLL_CLOSE_PX: 16,         // 已滑开的行，列表滚动超过 N px 自动收起
+  SIM_INTERVAL_MS: 2800,
+  SIM_MAX_RUNNING: 3,
+  SIM_MAX_ATTENTION: 3,
+  TOAST_MS: 2600,
+  TOAST_UNDO_MS: 5000,
+};
+const DAY = 1440;
+
+/* 模拟数据：通用多项目示例 */
+const SEED = {
+  projects: [
+    {id:'p0', name:'task-orchestrator'},
+    {id:'p1', name:'code-indexer'},
+    {id:'p2', name:'ml-notes'},
+    {id:'p3', name:'voice-studio'},
+    {id:'p4', name:'edge-mesh'},
+    {id:'p5', name:'web-chat'},
+    {id:'p6', name:'llm-readings'},
+    {id:'p7', name:'eng-handbook'},
+    {id:'p8', name:'q4-slides', parked:true},
+    {id:'p9', name:'iot-firmware'},
+    {id:'p10', name:'daily-scripts', parked:true},
+  ],
+  convs: [
+    {id:'c1', p:'p0', t:'Parallel Bench Task Execution', s:'running', pr:.62, d:118, ago:2, br:'feat/bench-runner'},
+    {id:'c2', p:'p0', t:'Creating Comprehensive Test Scenario', s:'attention', d:42, ago:6, hint:'拦截 git push origin · 空格放行', br:'feat/test-scenario'},
+    {id:'c3', p:'p0', t:'Prompt Design Review', s:'ready', d:12, ago:38},
+    {id:'c4', p:'p0', t:'Agent File Read Behavior Analysis', s:'idle', ago:2*DAY, pin:true},
+    {id:'c5', p:'p0', t:'Merge feat/worker-pool into main', s:'done', ago:3*DAY, br:'feat/worker-pool', vf:{pass:57,total:57}},
+    {id:'c6', p:'p0', t:'Worktree Cleanup Script', s:'idle', ago:4*DAY},
+    {id:'c21', p:'p0', t:'Pre-merge Preflight Script', s:'idle', ago:5*60},
+    {id:'c23', p:'p0', t:'Branch Snapshot Schema Audit', s:'done', ago:6*DAY},
+    {id:'c7', p:'p1', t:'Static Inspection Rule Expansion', s:'running', ver:true, pr:.55, d:64, ago:1, br:'feat/lint-rules'},
+    {id:'c8', p:'p1', t:'Rebuild Documentation Index', s:'ready', d:27, ago:20*60},
+    {id:'c22', p:'p1', t:'Issue Deduplication Strategy', s:'idle', ago:9*DAY},
+    {id:'c24', p:'p1', t:'Payload Compression Optimization', s:'idle', ago:1*DAY},
+    {id:'c9', p:'p3', t:'Speech Transcription Pipeline Integration', s:'attention', d:210, ago:14, hint:'验证失败 · pytest 38/41 通过', br:'feat/asr-pipeline', vf:{pass:38,total:41}},
+    {id:'c10', p:'p3', t:'Character Profile Generator', s:'idle', ago:9*DAY},
+    {id:'c25', p:'p3', t:'TTS Voice Comparison', s:'idle', ago:2*DAY},
+    {id:'c11', p:'p4', t:'Relay Node Latency Debugging', s:'idle', d:8, ago:4*DAY},
+    {id:'c12', p:'p4', t:'Network Topology Notes', s:'idle', ago:5*DAY},
+    {id:'c13', p:'p5', t:'Streaming Renderer Refactor', s:'idle', ago:12*DAY},
+    {id:'c14', p:'p6', t:'Routing Architecture Study', s:'idle', ago:15*DAY},
+    {id:'c15', p:'p7', t:'Glossary Deduplication & Tagging', s:'idle', ago:20*DAY},
+    {id:'c16', p:'p8', t:'Quarterly Deck Final Draft', s:'done', ago:13*DAY},
+    {id:'c17', p:'p9', t:'Firmware OTA Update Plan', s:'running', pr:.25, d:33, ago:3, br:'feat/ota'},
+    {id:'c18', p:'p10', t:'Weekly Digest Automation', s:'idle', ago:30*DAY},
+    {id:'c19', p:'p2', t:'Chapter 4 Reading Notes', s:'idle', ago:8*DAY},
+    {id:'c20', p:'p9', t:'BLE Provisioning Protocol', s:'idle', ago:10*DAY},
+    {id:'l1', p:null, t:'Sidebar UX Layout Research', s:'running', pr:.45, ago:0},
+    {id:'l2', p:null, t:'Connectivity Test', s:'idle', ago:12*DAY},
+    {id:'l3', p:null, t:'Mesh Routing Notes', s:'idle', ago:5*DAY},
+    {id:'l4', p:null, t:'Architecture Study Plan', s:'idle', ago:6*DAY},
+    {id:'l5', p:null, t:'Release Postmortem Investigation', s:'idle', ago:16*DAY},
+    {id:'l6', p:null, t:'Anomaly Detection Progress Slides', s:'idle', ago:17*DAY},
+    {id:'l7', p:null, t:'Workflow Shortcuts Overview', s:'idle', ago:19*DAY},
+  ],
+};
+const HINTS_ALLOW = ['拦截 rm -rf build/ · 空格放行','请求访问 pypi.org · 空格放行','拦截 git push origin · 空格放行'];
+const HINTS_ASK = ['等待你确认合入方案','验证失败 · tsc 2 处类型错误'];
+
+/* =========================================================
+   状态
+   ========================================================= */
+function fresh(){
+  const d = JSON.parse(JSON.stringify(SEED));
+  return {v:3, projects:d.projects, convs:d.convs, modes:{}, gc:{}, pexp:{}, drawer:false,
+          lens:'tasks', theme:'system', sim:true, glass:true, sel:null, open:'l1', q:'', fAtt:false, fRun:false};
+}
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem(CFG.STORE_KEY));
+    if(s && s.v===3){ s.q=''; s.fAtt=false; s.fRun=false; return s; }
+  }catch(e){}
+  return fresh();
+}
+let S = load();
+const save = () => { try{ localStorage.setItem(CFG.STORE_KEY, JSON.stringify(S)); }catch(e){} };
+
+/* ---------- 确定性判定 / 投影（纯函数） ---------- */
+const LOOSE = {id:'_loose', name:'无项目对话', loose:true};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, ch => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+const P = id => id==='_loose' ? LOOSE : S.projects.find(p => p.id===id);
+const C = id => S.convs.find(c => c.id===id);
+const alive = c => !c.archived;
+const pidOf = c => c.p || '_loose';
+const projName = c => c.p ? P(c.p).name : '对话';
+const isActive = c => c.s==='attention' || c.s==='running' || c.s==='ready';
+const isUrgent = c => c.s==='attention' || c.s==='running';            // 永远不进夹子
+const isHot = c => isUrgent(c) || c.ago < CFG.HOT_HOURS*60;
+const inMain = c => alive(c) && (isUrgent(c) || (!c.clip && (c.s==='ready' || !!c.pin)));
+const inClip = c => alive(c) && !inMain(c);
+const ORDER = {attention:0, running:1, ready:2, idle:3, done:4};
+const byState = (a,b) => ORDER[a.s]-ORDER[b.s] || a.ago-b.ago;
+const convsOf = pid => S.convs.filter(c => alive(c) && pidOf(c)===pid);
+const mainOf = pid => convsOf(pid).filter(inMain);
+const clipOf = pid => convsOf(pid).filter(inClip);
+const modeOf = pid => S.modes[pid]==='collapsed' ? 'collapsed' : 'active';
+const isAllowHint = c => !!(c.hint && c.hint.includes('放行'));
+function fmtAgo(m){ if(m<1) return 'now'; if(m<60) return m+'m'; if(m<DAY) return Math.floor(m/60)+'h'; return Math.floor(m/DAY)+'d'; }
+function lastActivity(pid){ const cs = convsOf(pid); return cs.length ? Math.min(...cs.map(c=>c.ago)) : Infinity; }
+const isAutoParked = p => !p.loose && !p.parked && !p.keep && mainOf(p.id).length===0 && lastActivity(p.id) > CFG.STALE_DAYS*DAY;
+const isProjParked = p => !p.loose && (!!p.parked || isAutoParked(p));
+const inParkedProject = c => !!(c.p && isProjParked(P(c.p)));
+/* 在夹子里待了多久：取「最后活动」「手动放进夹子」「项目被唤醒」三者中最近的一个 */
+function ageInClip(c){
+  const p = c.p ? P(c.p) : null;
+  return Math.min(c.ago, c.clipAgo ?? Infinity, (p && p.wokeAgo != null) ? p.wokeAgo : Infinity);
+}
+const daysLeft = c => Math.max(0, Math.ceil((CFG.CLIP_AUTO_ARCHIVE_DAYS*DAY - ageInClip(c)) / DAY));
+const shouldAutoArchive = c => inClip(c) && !c.noAuto && !inParkedProject(c) && ageInClip(c) > CFG.CLIP_AUTO_ARCHIVE_DAYS*DAY;
+function matchFilter(c){
+  if(!alive(c)) return false;
+  const q = S.q.trim().toLowerCase();
+  if(q && !(c.t.toLowerCase().includes(q) || projName(c).toLowerCase().includes(q) || (c.br||'').toLowerCase().includes(q))) return false;
+  if(S.fAtt || S.fRun){ if(!((S.fAtt && c.s==='attention') || (S.fRun && c.s==='running'))) return false; }
+  return true;
+}
+
+/* =========================================================
+   图形
+   ========================================================= */
+const I = {
+  tasks:`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="3" cy="4" r=".9" fill="currentColor" stroke="none"/><circle cx="3" cy="8" r=".9" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r=".9" fill="currentColor" stroke="none"/><path d="M6 4h7.5M6 8h7.5M6 12h7.5"/></svg>`,
+  branch:`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round"><circle cx="4.5" cy="3.5" r="1.6"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="5.5" r="1.6"/><path d="M4.5 5.1v5.8M11.5 7.1c0 2.6-2.2 3.2-5.6 4.2"/></svg>`,
+  issue:`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"><path d="M8 2.2 14.2 13H1.8Z"/><path d="M8 6.4v3.1" stroke-linecap="round"/><circle cx="8" cy="11.3" r=".6" fill="currentColor" stroke="none"/></svg>`,
+  verify:`<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6"/><path d="m5.3 8.2 1.9 1.9 3.6-4"/></svg>`,
+  folder:`<svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M1.8 4.2c0-.6.5-1.1 1.1-1.1h3.2l1.4 1.5h5.6c.6 0 1.1.5 1.1 1.1v6.4c0 .6-.5 1.1-1.1 1.1H2.9c-.6 0-1.1-.5-1.1-1.1Z"/></svg>`,
+  bubble:`<svg class="ico" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M2 3.4c0-.7.6-1.3 1.3-1.3h7.4c.7 0 1.3.6 1.3 1.3v5c0 .7-.6 1.3-1.3 1.3H6.2L3.6 12V9.7h-.3C2.6 9.7 2 9.1 2 8.4Z"/></svg>`,
+  tray:`<svg class="ico" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><path d="M1.8 8.2 3.4 2.6h7.2l1.6 5.6v3.2H1.8Z"/><path d="M1.8 8.2h3l.7 1.4h3l.7-1.4h3"/></svg>`,
+  clip:`<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round" stroke-linejoin="round"><path d="M9.6 4.6 5.4 8.8a1.3 1.3 0 0 0 1.8 1.8l4.4-4.4a2.6 2.6 0 0 0-3.7-3.7L3.5 6.9a3.9 3.9 0 0 0 5.5 5.5l3.4-3.4"/></svg>`,
+  back:`<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 3.5 2.5 6.5l3 3"/><path d="M2.8 6.5h5.7a3 3 0 0 1 0 6H7"/></svg>`,
+  archive:`<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"><rect x="1.8" y="2.4" width="10.4" height="2.8" rx=".6"/><path d="M2.8 5.2v6c0 .5.4.9.9.9h6.6c.5 0 .9-.4.9-.9v-6"/><path d="M5.6 7.6h2.8" stroke-linecap="round"/></svg>`,
+  pin:`<svg class="pin" viewBox="0 0 10 10" fill="currentColor" data-tip="已置顶" data-tip-sub="按 P 取消"><path d="M3.2 1h3.6l-.5 3 1.6 1.6H5.4L5 9.4 4.6 5.6H2.1L3.7 4Z"/></svg>`,
+  chev:open => `<svg class="chev ${open?'down':''}" viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="m3.5 2 3 3-3 3"/></svg>`,
+  spark:color => `<svg class="ico" style="color:${color}" viewBox="0 0 14 14" fill="currentColor"><path d="M7 1.2c.3 2.9 1.9 4.5 4.8 4.8-2.9.3-4.5 1.9-4.8 4.8C6.7 7.9 5.1 6.3 2.2 6c2.9-.3 4.5-1.9 4.8-4.8Z"/></svg>`,
+  fail:`<svg class="ring" style="color:var(--red)" viewBox="0 0 14 14" fill="none" stroke="currentColor"><circle cx="7" cy="7" r="5.6" stroke-width="1.2"/><path d="M5 5l4 4M9 5l-4 4" stroke-width="1.4" stroke-linecap="round"/></svg>`,
+};
+function pie(p){
+  p = Math.max(.04, Math.min(.999, p));
+  const a = p*2*Math.PI, r = 4, x = 7 + r*Math.sin(a), y = 7 - r*Math.cos(a);
+  return `M7 7V3A4 4 0 ${p>.5?1:0} 1 ${x.toFixed(2)} ${y.toFixed(2)}Z`;
+}
+/* 状态环带悬停说明 */
+function ringTip(c){
+  if(c.s==='attention') return '需要你处理';
+  if(c.s==='running') return c.ver ? '验证中' : `运行中 · ${Math.round((c.pr||0)*100)}%`;
+  return {ready:'已完成，待验收', done:'已结束', idle:'空闲'}[c.s] || '';
+}
+function ring(c){ return ringSvg(c).replace('<svg ', `<svg data-tip="${ringTip(c)}" `); }
+function ringSvg(c){
+  if(c.s==='attention') return `<svg class="ring st-att" viewBox="0 0 14 14"><path d="M7 1.8 12.6 11.9H1.4Z" fill="currentColor" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 5.4v3" stroke="var(--ink)" stroke-width="1.4" stroke-linecap="round"/><circle cx="7" cy="10.1" r=".8" fill="var(--ink)"/></svg>`;
+  if(c.s==='running' && c.ver) return `<svg class="ring st-ver spin" viewBox="0 0 14 14" fill="none" stroke="currentColor"><circle cx="7" cy="7" r="5.5" stroke-width="1.2" opacity=".28"/><path d="M7 1.5A5.5 5.5 0 0 1 12.5 7" stroke-width="1.6" stroke-linecap="round"/></svg>`;
+  if(c.s==='running') return `<svg class="ring st-run" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" stroke-width="1.2"/><path d="${pie(c.pr||0)}" fill="currentColor"/></svg>`;
+  if(c.s==='ready') return `<svg class="ring st-rdy" viewBox="0 0 14 14" fill="none" stroke="currentColor"><circle cx="7" cy="7" r="5.6" stroke-width="1.2"/><path d="m4.6 7.2 1.7 1.7 3.2-3.5" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  if(c.s==='done') return `<svg class="ring st-done" viewBox="0 0 14 14"><circle cx="7" cy="7" r="6" fill="currentColor"/><path d="m4.6 7.2 1.7 1.7 3.2-3.5" fill="none" stroke="var(--ink)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+  return `<svg class="ring st-idle" viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.6" fill="none" stroke="currentColor" stroke-width="1.2" stroke-dasharray="2.2 2.2"/></svg>`;
+}
+function rollup(cs){
+  const a = cs.filter(c=>c.s==='attention').length, r = cs.filter(c=>c.s==='running').length, d = cs.filter(c=>c.s==='ready').length;
+  if(!a && !r && !d) return '';
+  return `<span class="rollup">${a?`<span class="b att" data-tip="${a} 个需要你处理">▲ ${a}</span>`:''}${r?`<span class="b" data-tip="${r} 个运行中">◔ ${r}</span>`:''}${d?`<span class="b" data-tip="${d} 个待验收">✓ ${d}</span>`:''}</span>`;
+}
+
+/* =========================================================
+   行渲染
+   ========================================================= */
+const swWrap = (k, inner) => `<div class="sw" data-sw="${k}"><div class="sw-l"></div><div class="sw-r"></div>${inner}</div>`;
+
+function convRow(c, sec, indent, o={}){
+  const key = `${sec}:${c.id}`;
+  const cls = ['row','conv'];
+  if(S.sel===key) cls.push('sel'); else if(S.open===c.id) cls.push('open');
+  if(S.glass && !isHot(c)) cls.push('cold');
+  let meta = o.noMeta ? '' : ((isActive(c) && c.d) ? '+'+c.d : fmtAgo(c.ago));
+  if(o.meta !== undefined) meta = o.meta;
+  const tail = o.tail ? `<span class="tail">${esc(projName(c))}</span>` : '';
+  const subText = o.sub !== undefined ? o.sub : ((c.s==='attention' && !o.noSub) ? c.hint : '');
+  const sub = subText ? `<div class="sub" style="padding-left:21px">${esc(subText)}</div>` : '';
+  const title = o.title !== undefined ? o.title : esc(c.t);
+  return swWrap(`c:${c.id}`,
+    `<div class="${cls.join(' ')}" data-key="${key}" data-type="conv" data-id="${c.id}" style="padding-left:${indent}px">`+
+      `<div class="line">${o.icon || ring(c)}<span class="title ${o.mono?'mono':''}">${title}</span>${o.tagHtml||''}${tail}`+
+      `${c.pin && !o.noPin ? I.pin : ''}${meta?`<span class="meta"${o.metaStyle?` style="${o.metaStyle}"`:''}>${meta}</span>`:''}</div>${sub}</div>`);
+}
+
+/* 小夹子徽标：数量为 0 时隐藏，拖拽时显形作为落点 */
+const clipBadge = (pid, n) =>
+  `<span class="clipb ${n?'':'empty'} ${pop && pop.pid===pid ? 'on' : ''}" data-action="clip" data-id="${pid}">${I.clip}${n||''}</span>`;
+
+function projectRow(p, parkedView){
+  const all = convsOf(p.id), main = mainOf(p.id), clip = clipOf(p.id);
+  const recent = lastActivity(p.id);
+  const ago = recent===Infinity ? '' : `<span class="meta">${fmtAgo(recent)}</span>`;
+  let open, right = '';
+  if(parkedView){
+    open = !!S.pexp[p.id];
+    right = (isAutoParked(p) ? `<span class="tag" data-tip="自动搁置" data-tip-sub="主区为空且 ${CFG.STALE_DAYS} 天没动静；有新活动会自动回来">自动</span>` : '') + (rollup(all) || ago);
+  }else{
+    const m = modeOf(p.id);
+    open = m==='active' && main.length > 0;
+    right = m==='collapsed' ? (rollup(main) || ago) : (main.length ? '' : ago);
+    right += clipBadge(p.id, clip.length);
+  }
+  const key = (parkedView?'pp:':'p:') + p.id;
+  const cls = ['row','prow'];
+  if(!all.some(isActive)) cls.push('quiet');
+  if(S.glass && !all.some(isHot) && S.sel!==key) cls.push('cold');
+  if(S.sel===key) cls.push('sel');
+  return swWrap(key,
+    `<div class="${cls.join(' ')}" data-key="${key}" data-type="${parkedView?'pproject':'project'}" data-id="${p.id}">`+
+    `<div class="line">${I.chev(open)}${p.loose?I.bubble:I.folder}<span class="title">${esc(p.name)}</span>${right}</div></div>`);
+}
+
+/* 项目：主区（急件 / 待验收 / 置顶）；其余全部在小夹子里，用浮层看，不撑开项目树 */
+function projectBlock(p){
+  let h = projectRow(p, false);
+  if(modeOf(p.id)==='collapsed') return h;
+  return h + mainOf(p.id).sort(byState).map(c => convRow(c,'tree',30,{noSub:true})).join('');
+}
+
+/* =========================================================
+   透镜视图
+   ========================================================= */
+const GROUPS = [
+  {id:'attention', name:'需要你处理', pred:c=>c.s==='attention'},
+  {id:'running',   name:'运行中',     pred:c=>c.s==='running'},
+  {id:'ready',     name:'待验收',     pred:c=>c.s==='ready' && !c.clip},
+];
+function renderStage(){
+  let h = '';
+  for(const g of GROUPS){
+    const items = S.convs.filter(c => alive(c) && g.pred(c)).sort((a,b)=>a.ago-b.ago);
+    const n = items.length, key = `g:${g.id}`, collapsed = !!S.gc[g.id];
+    const icon = g.id==='attention' ? I.spark(n?'var(--amber)':'var(--label3)')
+               : g.id==='running' ? ring({s:'running',pr:.35}) : ring({s:'ready'});
+    const cntCls = n===0 ? 'zero' : (g.id==='attention' ? 'att' : '');
+    h += `<div class="row ghead ${S.sel===key?'sel':''}" data-key="${key}" data-type="group" data-id="${g.id}"><div class="line">${icon}<span class="title">${g.name}</span>${collapsed&&n?I.chev(false):''}<span class="cnt ${cntCls}">${n}</span></div></div>`;
+    if(!collapsed) h += items.map(c => convRow(c,'stage',22,{tail:true,noMeta:true})).join('');
+  }
+  return h;
+}
+
+const visibleProjects = () => S.projects.filter(p => !isProjParked(p)).concat([LOOSE]);
+const anyProjectOpen = () => visibleProjects().some(p => modeOf(p.id)==='active' && mainOf(p.id).length);
+
+function renderTasks(){
+  if(S.q || S.fAtt || S.fRun) return renderResults();
+  let h = renderStage();
+  h += `<div class="hr"></div>`;
+  h += `<div class="sec"><span class="grow">项目</span><span class="act" data-action="allmode">${anyProjectOpen()?'全部收起':'全部展开'}</span></div>`;
+  h += visibleProjects().map(projectBlock).join('');
+  return h;
+}
+
+function renderResults(){
+  const res = S.convs.filter(matchFilter).sort(byState);
+  let h = `<div class="sec"><span class="grow">${res.length} 个结果</span><span class="act" data-action="clearfilter">清除</span></div>`;
+  if(!res.length) return h + `<div class="empty">没有匹配的窗口</div>`;
+  const groups = new Map();
+  for(const c of res){ const k = pidOf(c); if(!groups.has(k)) groups.set(k, []); groups.get(k).push(c); }
+  for(const [k, cs] of groups){
+    const p = P(k);
+    h += `<div class="sec" style="height:22px;padding-top:6px;font-weight:500"><span class="grow">${esc(p.name)}${isProjParked(p)?'<span class="tag">搁置</span>':''}</span></div>`;
+    h += cs.map(c => convRow(c,'res',8,{tagHtml:inClip(c)?'<span class="tag">夹子</span>':''})).join('');
+  }
+  return h;
+}
+
+function renderWorktrees(){
+  const cs = S.convs.filter(c => c.br && matchFilter(c));
+  const live = cs.filter(isActive).sort(byState), rest = cs.filter(c => !isActive(c)).sort((a,b)=>a.ago-b.ago);
+  const row = c => {
+    let meta, ms = '';
+    if(c.s==='attention'){ meta='阻塞'; ms='color:var(--amber);font-weight:600'; }
+    else if(c.s==='running') meta = c.ver ? '验证中' : '+'+(c.d||0);
+    else if(c.s==='ready') meta = '待验收';
+    else if(c.s==='done') meta = '已合入';
+    else meta = fmtAgo(c.ago);
+    return convRow(c,'wt',8,{icon:`<span class="ico"${c.s==='attention'?' style="color:var(--amber)"':''}>${I.branch}</span>`,
+      title:esc(c.br), mono:true, tail:true, meta, metaStyle:ms, sub:isActive(c)?c.t:'', noPin:true});
+  };
+  let h = `<div class="sec"><span class="grow">活跃 worktree</span><span>${live.length}</span></div>`;
+  h += live.length ? live.map(row).join('') : `<div class="empty">没有活跃分支</div>`;
+  h += `<div class="sec"><span class="grow">空闲 / 已合入</span><span>${rest.length}</span></div>`;
+  h += rest.map(row).join('');
+  return h;
+}
+
+function renderIssues(){
+  const cs = S.convs.filter(c => c.s==='attention' && matchFilter(c)).sort((a,b)=>a.ago-b.ago);
+  let h = `<div class="sec"><span class="grow">待你裁决</span><span>${cs.length}</span></div>`;
+  if(!cs.length) return h + `<div class="empty">没有被拦截或失败的任务。</div>`;
+  h += cs.map(c => convRow(c,'is',8,{tail:true,noMeta:true})).join('');
+  h += `<div class="empty">围栏拦截、验证失败、等待确认都汇聚在这里。空格 / 右滑处理。</div>`;
+  return h;
+}
+
+function renderVerify(){
+  const cs = S.convs.filter(c => (c.vf || (c.s==='running' && c.ver)) && matchFilter(c)).sort((a,b)=>a.ago-b.ago);
+  let h = `<div class="sec"><span class="grow">最近验证</span><span>${cs.length}</span></div>`;
+  if(!cs.length) return h + `<div class="empty">暂无验证记录</div>`;
+  h += cs.map(c => {
+    if(c.s==='running' && c.ver) return convRow(c,'vf',8,{tail:true,meta:'运行中',noSub:true});
+    const ok = c.vf.pass===c.vf.total;
+    return convRow(c,'vf',8,{icon:ok?ring({s:'done'}):I.fail, tail:true, noSub:true,
+      meta:`${c.vf.pass}/${c.vf.total}`, metaStyle:ok?'':'color:var(--red);font-weight:600'});
+  }).join('');
+  return h;
+}
+
+function renderDrawer(){
+  const pp = S.projects.filter(isProjParked);
+  const auto = pp.filter(isAutoParked).length;
+  const meta = pp.length ? `${pp.length} 项目${auto?` · ${auto} 自动`:''}` : '空';
+  let h = `<div class="row dh ${S.sel==='dh'?'sel':''}" data-key="dh" data-type="drawer"><div class="line">${I.chev(S.drawer && pp.length)}${I.tray}<span class="title">搁置中</span><span class="meta">${meta}</span></div></div>`;
+  if(S.drawer && pp.length){
+    h += '<div class="drawer-body">';
+    for(const p of pp){
+      h += projectRow(p, true);
+      if(S.pexp[p.id]) h += convsOf(p.id).sort(byState).map(c => convRow(c,'dr',30,{noSub:true})).join('');
+    }
+    h += '</div>';
+  }
+  return h;
+}
+
+const LENSES = [
+  ['tasks','任务',I.tasks,'注意力区 + 项目'],
+  ['wt','Worktree',I.branch,'所有分支 / worktree 的状态'],
+  ['issues','异常',I.issue,'被拦截、验证失败、等你确认的任务'],
+  ['verify','验证',I.verify,'最近的测试 / 验证结果'],
+];
+function renderLenses(){
+  const att = S.convs.some(c => alive(c) && c.s==='attention');
+  $('#lenses').innerHTML = LENSES.map(([id,t,ic,desc],i) =>
+    `<button class="lens ${S.lens===id?'on':''}" data-lens="${id}" data-tip="${t}" data-tip-kbd="⌘${i+1}" data-tip-sub="${desc}">${ic}${id==='issues'&&att?'<span class="dot"></span>':''}</button>`).join('');
+}
+
+/* =========================================================
+   待归档夹浮层（快捷缓冲区）
+   ========================================================= */
+let pop = null;           // {pid, pinned, kb, sel}
+let popHoverT = null, popCloseT = null;
+const popItems = () => pop ? clipOf(pop.pid).sort((a,b) => ageInClip(a)-ageInClip(b)) : [];
+function openPop(pid, {pinned=false, kb=false}={}){
+  clearTimeout(popCloseT); clearTimeout(popHoverT);
+  if(!clipOf(pid).length) return;
+  pop = {pid, pinned, kb, sel:0};
+  render();
+}
+function closePop(){ if(!pop) return; pop = null; clearTimeout(popCloseT); render(); }
+function schedulePopClose(){ clearTimeout(popCloseT); popCloseT = setTimeout(() => { if(pop && !pop.pinned) closePop(); }, CFG.POP_CLOSE_MS); }
+let popSig = '';          // 上次写入的浮层 HTML：内容没变就不重建，保住悬停态和滚动位置
+function popHTML(items){
+  const quick = items.filter(c => ageInClip(c) > CFG.CLIP_QUICK_DAYS*DAY).length;
+  return `<div class="pop-arrow"></div>`+
+    `<div class="pop-head">${I.clip}<span class="pt">待归档</span><span class="pp">${esc(P(pop.pid).name)} · ${items.length}</span>`+
+      `<button class="pbtn" data-pact="all" data-tip="全部归档" data-tip-kbd="⌘⌫" data-tip-sub="夹子里的会话全部正式归档，可撤销">全部归档</button></div>`+
+    `<div class="pop-list">${items.map((c,i) => {
+        const cls = ['pop-row']; if(pop.kb && pop.sel===i) cls.push('sel'); else if(S.open===c.id) cls.push('open');
+        const left = c.noAuto ? '' : ` · 剩 ${daysLeft(c)}d`;
+        return `<div class="${cls.join(' ')}" data-cid="${c.id}" data-i="${i}"><div class="line">${ring(c)}<span class="title">${esc(c.t)}</span>`+
+               `<span class="meta">${fmtAgo(c.ago)}${left}</span>`+
+               `<button class="pico" data-pact="back" data-tip="拿回" data-tip-kbd="H" data-tip-sub="回到项目主区并置顶">${I.back}</button>`+
+               `<button class="pico" data-pact="arch" data-tip="正式归档" data-tip-kbd="E" data-tip-sub="从侧栏移除，可撤销">${I.archive}</button></div></div>`;
+      }).join('')}</div>`+
+    `<div class="pop-foot"><span>在夹子里超过 ${CFG.CLIP_AUTO_ARCHIVE_DAYS} 天自动归档</span>${quick?`<button class="pbtn" data-pact="quick">归档 ${CFG.CLIP_QUICK_DAYS} 天以上的（${quick}）</button>`:''}</div>`;
+}
+function renderPop(opts={}){
+  const el = $('#pop');
+  const items = popItems();
+  const badge = pop && document.querySelector(`#sidebar .clipb[data-id="${pop.pid}"]`);
+  if(!pop || !items.length || !badge || isProjParked(P(pop.pid))){ pop = null; popSig = ''; el.classList.remove('show'); return; }
+  pop.sel = Math.max(0, Math.min(pop.sel, items.length-1));
+  const html = popHTML(items);
+  if(html !== popSig){
+    const st = el.querySelector('.pop-list')?.scrollTop || 0;
+    el.innerHTML = html; popSig = html;
+    const nl = el.querySelector('.pop-list'); if(nl) nl.scrollTop = st;
+  }
+  const opening = !el.classList.contains('show');
+  const sb = $('#sidebar').getBoundingClientRect(), r = badge.getBoundingClientRect();
+  const h = el.offsetHeight;
+  const top = Math.max(8, Math.min(r.top + r.height/2 - 24, innerHeight - h - 8));
+  const ay = Math.max(10, Math.min(h-22, r.top + r.height/2 - top - 6));
+  if(opening || opts.instant) el.classList.add('notop');      // 首次打开 / 跟随滚动：位置不做动画
+  el.style.left = (sb.right + 8) + 'px';
+  el.style.top = top + 'px';
+  el.style.setProperty('--ay', (ay + 6) + 'px');
+  el.querySelector('.pop-arrow').style.top = ay + 'px';
+  if(opening){ void el.offsetWidth; el.classList.add('show'); hideTip(); }
+  if(opening || opts.instant) requestAnimationFrame(() => el.classList.remove('notop'));
+  if(pop.kb) el.querySelector('.pop-row.sel')?.scrollIntoView({block:'nearest'});
+}
+/* 浮层里的行先做收起动画再执行动作：拿回向左滑出，归档向右滑出 */
+let popBusy = false;
+function popAct(kind, cids, fn){
+  if(popBusy || !cids.length) return;
+  const rows = cids.map(id => document.querySelector(`#pop .pop-row[data-cid="${id}"]`)).filter(Boolean);
+  if(!rows.length){ fn(); return; }
+  popBusy = true;
+  const stagger = i => Math.min(i, 6) * 24;
+  rows.forEach((r, i) => setTimeout(() => r.classList.add('leaving', kind==='back' ? 'to-back' : 'to-arch'), stagger(i)));
+  setTimeout(() => { popBusy = false; fn(); }, CFG.POP_LEAVE_MS + stagger(rows.length-1));
+}
+
+/* =========================================================
+   主视口（仅占位 + Demo 说明）
+   ========================================================= */
+function renderCanvas(){
+  const c = C(S.open);
+  if(!c){ $('#chead').innerHTML=''; $('#cview').innerHTML=''; return; }
+  $('#chead').innerHTML = `<span>${esc(projName(c))}</span><span style="color:var(--label4)">›</span><span style="color:var(--label)">${esc(c.t)}</span>`;
+  const word = {attention:'需要你处理', running:c.ver?'验证中':'运行中', ready:'已完成，待验收', idle:'空闲', done:'已结束'}[c.s];
+  let h = `<h1 class="ctitle">${esc(c.t)}</h1><div class="cstate">${ring(c)}<span>${word}</span>`;
+  if(c.s==='running' && !c.ver) h += `<span>· ${Math.round((c.pr||0)*100)}%</span>`;
+  if(c.br) h += `<span class="mono">· ${esc(c.br)}</span>`;
+  if(c.archived) h += `<span class="tag">${c.autoArchived?'已自动归档':'已归档'}</span>`;
+  else{
+    if(inParkedProject(c)) h += `<span class="tag">${isAutoParked(P(c.p))?'项目自动搁置':'项目已搁置'}</span>`;
+    if(inClip(c)) h += `<span class="tag">待归档夹${c.noAuto||inParkedProject(c)?'':` · 剩 ${daysLeft(c)} 天`}</span>`;
+    if(c.pin) h += `<span class="tag">置顶</span>`;
+  }
+  h += `</div>`;
+  if(c.s==='attention'){
+    h += `<div class="card att"><div style="font-weight:600;margin-bottom:4px">${esc(c.hint||'等待处理')}</div>`+
+         `<div class="note" style="margin-bottom:10px">在侧栏选中后按空格，或向右轻扫，即可就地处理。</div>`+
+         `<button class="btn primary" data-cact="approve">${isAllowHint(c)?'放行':'交回返工'}</button></div>`;
+  }else if(c.s==='ready'){
+    h += `<div class="card"><div style="margin-bottom:10px">Agent 已完成，等你验收。</div><button class="btn primary" data-cact="approve">标记已阅</button></div>`;
+  }
+  h += `<div class="ph">对话流占位（Demo 只做侧栏）</div>`;
+  $('#cview').innerHTML = h;
+}
+
+function buildPanel(){
+  const lg = (icon, text) => `<div>${icon}<span>${text}</span></div>`;
+  const clipIco = I.clip.replace('<svg','<svg style="width:12px;height:12px;vertical-align:-2px"');
+  return `
+  <h3>DEMO 控制</h3>
+  <div class="ctl">
+    <label><input type="checkbox" class="switch" id="simSw"> 模拟实时状态变化</label>
+    <label><input type="checkbox" class="switch" id="glassSw"> ${CFG.HOT_HOURS}h 外毛玻璃</label>
+    <span class="seg" id="themeSeg"><button data-theme="system">跟随系统</button><button data-theme="light">浅色</button><button data-theme="dark">深色</button></span>
+    <button class="btn" id="ffBtn" data-tip="时间快进 1 天" data-tip-sub="所有时间往前推 1 天，看毛玻璃、自动搁置、自动归档的效果">时间快进 1 天</button>
+    <button class="btn" id="resetBtn">重置</button>
+  </div>
+  <h3>待归档夹 ${clipIco} · 快捷缓冲区</h3>
+  <div class="kv">
+    <b>看</b><span>悬停项目右侧的 📎 弹出浮层预览，不撑开项目树；点击 📎 固定浮层；项目主区为空时，点项目名也会打开。</span>
+    <b>放</b><span>把会话<b>拖到本项目的 📎 或项目行</b>上松手；或选中后按 <span class="kbd">H</span>、左滑。空闲 / 已结束的会话自动进来。</span>
+    <b>拿</b><span>把浮层里的会话<b>拖回侧栏</b>；或点 ↩、按 <span class="kbd">H</span>。拿回的空闲会话会置顶留在项目主区。</span>
+    <b>清</b><span>浮层里「全部归档」「归档 ${CFG.CLIP_QUICK_DAYS} 天以上的」一键清空；单条点归档图标或按 <span class="kbd">E</span>。</span>
+    <b>自动</b><span>在夹子里超过 ${CFG.CLIP_AUTO_ARCHIVE_DAYS} 天自动正式归档，可撤销；撤销过的会话不再被自动归档。重新放进夹子、或唤醒项目，计时重来。</span>
+  </div>
+  <h3>注意力分层（从热到冷）</h3>
+  <div class="kv">
+    <b>注意力区</b><span>侧栏顶部，跨所有项目实时列出「需要你处理 / 运行中 / 待验收」。</span>
+    <b>项目主区</b><span>每个项目只露 急件 + 待验收 + 置顶。</span>
+    <b>待归档夹</b><span>其余会话的缓冲，见上。</span>
+    <b>搁置抽屉</b><span>项目主区为空、且 ${CFG.STALE_DAYS} 天没有动静 → 自动搁置；有新活动自动回来；手动唤醒过的不再自动搁置。</span>
+    <b>毛玻璃</b><span><span class="glass-demo">${ring({s:'idle'})}<span>示例会话</span></span>　${CFG.HOT_HOURS} 小时内没有活动的行淡化模糊，悬停或选中时恢复清晰。急件永远清晰。</span>
+  </div>
+  <h3>操作</h3>
+  <div class="kv">
+    <span><span class="kbd">↑</span> <span class="kbd">↓</span></span><span>移动选择（选中对话即打开）</span>
+    <span class="kbd">→</span><span>展开项目 → 再按打开待归档浮层</span>
+    <span class="kbd">←</span><span>收起项目</span>
+    <span class="kbd">↵</span><span>打开 / 切换</span>
+    <span class="kbd">空格</span><span>放行 · 交回返工 · 标记已阅</span>
+    <span class="kbd">H</span><span>会话：放进 / 拿出夹子；项目：搁置 / 唤醒</span>
+    <span class="kbd">E</span><span>正式归档（也可用 ⌫）</span>
+    <span class="kbd">P</span><span>置顶 / 取消置顶</span>
+    <span>浮层内</span><span><span class="kbd">↑</span><span class="kbd">↓</span> 选择 · <span class="kbd">↵</span> 打开 · <span class="kbd">H</span> 拿回 · <span class="kbd">E</span> 归档 · <span class="kbd">⌘⌫</span> 全部归档 · <span class="kbd">Esc</span> / <span class="kbd">←</span> 关闭</span>
+    <span><span class="kbd">⌘K</span> <span class="kbd">⌘1–4</span></span><span>筛选 · 切换顶部透镜</span>
+    <span>横扫</span><span>滑开只露出按钮，<b>点按钮或按 <span class="kbd">↵</span> 才执行</b>。挡板：两端硬停（只有几像素回弹）；从一侧滑回中间会轻轻顿一下，继续推一小段就过到另一侧，松手的惯性推不过去。点别处、<span class="kbd">Esc</span> 也会收起。</span>
+    <span>拖拽</span><span>竖向拖动会话 = 放进 / 拿出夹子</span>
+    <span>右键</span><span>上下文菜单</span>
+  </div>
+  <h3>图例</h3>
+  <div class="legend">
+    ${lg(ring({s:'attention'}), '需要你处理（唯一常驻彩色）')}
+    ${lg(ring({s:'running',pr:.6}), '运行中，扇形表示进度')}
+    ${lg(ring({s:'running',ver:true}), '验证中')}
+    ${lg(ring({s:'ready'}), '已完成，待验收')}
+    ${lg(ring({s:'done'}), '已结束')}
+    ${lg(ring({s:'idle'}), '空闲')}
+  </div>
+  <h3>接入 AGY 真实数据时的来源</h3>
+  <table class="map">
+    <tr><td>运行中</td><td>ConversationService · <code>state.runState = RUN_STATE_RUNNING</code></td></tr>
+    <tr><td>待验收</td><td>运行结束且你没看过：插件本地记录已读时间，与 <code>state.updateTime</code> 比较</td></tr>
+    <tr><td>需要你处理</td><td>等待审批 / 验证失败：官方 API 不直接提供，需要用 hooks 写入状态</td></tr>
+    <tr><td>毛玻璃 / 自动搁置</td><td>按 <code>state.updateTime</code> 与当前时间计算（${CFG.HOT_HOURS}h / ${CFG.STALE_DAYS}d）</td></tr>
+    <tr><td>自动归档</td><td>进夹子时间（插件本地记录）与 <code>updateTime</code> 取较近者，超过 ${CFG.CLIP_AUTO_ARCHIVE_DAYS} 天 → <code>annotations.archived = true</code></td></tr>
+    <tr><td>置顶</td><td><code>annotations.pinned</code></td></tr>
+    <tr><td>正式归档</td><td><code>UpdateConversation</code> · <code>annotations.archived = true</code></td></tr>
+    <tr><td>小夹子 / 搁置</td><td>插件本地存储，不改动 AGY 里的项目与对话</td></tr>
+  </table>
+  <p class="note">以上全部是确定性规则，不涉及模型推理。Demo 数据为模拟，状态保存在浏览器 localStorage。</p>`;
+}
+function syncPanel(){
+  $('#simSw').checked = S.sim;
+  $('#glassSw').checked = S.glass;
+  document.querySelectorAll('#themeSeg button').forEach(b => b.classList.toggle('on', b.dataset.theme===S.theme));
+}
+
+/* =========================================================
+   渲染主循环
+   ========================================================= */
+let lastIdx = 0;
+const rowsList = () => [...document.querySelectorAll('#sidebar [data-key]')];
+function applyTheme(){
+  const t = S.theme==='system' ? (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light') : S.theme;
+  document.documentElement.dataset.theme = t;
+}
+function fixSel(){
+  if(!S.sel || document.querySelector(`#sidebar [data-key="${S.sel}"]`)) return;
+  const rows = rowsList(), el = rows[Math.min(lastIdx, rows.length-1)];
+  if(el){ S.sel = el.dataset.key; el.classList.add('sel'); el.classList.remove('open','cold'); } else S.sel = null;
+}
+function render(){
+  applyTheme();
+  renderLenses();
+  const v = {tasks:renderTasks, wt:renderWorktrees, issues:renderIssues, verify:renderVerify}[S.lens] || renderTasks;
+  $('#scroll').innerHTML = v();
+  $('#drawer').innerHTML = renderDrawer();
+  $('#tAtt').classList.toggle('on', S.fAtt);
+  $('#tRun').classList.toggle('on', S.fRun);
+  renderCanvas();
+  syncPanel();
+  fixSel();
+  renderPop();
+  reapplyOpen();
+  save();
+}
+
+/* =========================================================
+   动作（全部可撤销）
+   ========================================================= */
+let undoSnap = null, undoUntil = 0, toastT;
+const snapshot = () => JSON.stringify({projects:S.projects, convs:S.convs, modes:S.modes});
+function snap(){ undoSnap = snapshot(); }
+function restore(json){ Object.assign(S, JSON.parse(json)); }
+function undo(){ if(!undoSnap) return; restore(undoSnap); undoSnap = null; undoUntil = 0; $('#toast').classList.remove('show'); render(); }
+/* undoable: true = 撤销上一次 snap；函数 = 自定义撤销 */
+function toast(msg, undoable){
+  const t = $('#toast');
+  t.innerHTML = `<span class="msg">${esc(msg)}</span>${undoable?'<button id="undoBtn">撤销</button>':''}`;
+  t.classList.add('show');
+  clearTimeout(toastT);
+  const ms = undoable ? CFG.TOAST_UNDO_MS : CFG.TOAST_MS;
+  if(undoable){
+    undoUntil = Date.now() + ms;
+    $('#undoBtn').onclick = typeof undoable==='function'
+      ? () => { undoable(); undoUntil = 0; t.classList.remove('show'); }
+      : undo;
+  }
+  toastT = setTimeout(() => t.classList.remove('show'), ms);
+}
+function hLabel(c){
+  if(inParkedProject(c)) return '唤醒项目';
+  return (c.clip || inClip(c)) ? '拿出夹子' : '放进夹子';
+}
+function approve(id){
+  const c = C(id); if(!c || c.archived) return;
+  if(c.s==='attention'){
+    snap(); const allow = isAllowHint(c);
+    c.s = 'running'; c.pr = allow ? Math.max(c.pr||0, .7) : .1; c.ver = false; c.hint = ''; c.ago = 0;
+    toast(`${allow?'已放行':'已交回返工'} · ${c.t}`, true);
+  }else if(c.s==='ready'){
+    snap(); c.s = 'done'; c.clipAgo = 0; toast(`已阅 · ${c.t}${c.pin?'':'（已收进夹子）'}`, true);
+  }else return;
+  render();
+}
+function pin(id){
+  const c = C(id); if(!c) return;
+  snap(); c.pin = !c.pin;
+  if(c.pin) c.clip = false; else c.clipAgo = 0;
+  toast(`${c.pin?'已置顶':'已取消置顶'} · ${c.t}`, true); render();
+}
+function clipToggle(id){
+  const c = C(id); if(!c) return;
+  snap();
+  if(c.clip || inClip(c)){
+    c.clip = false; c.noAuto = false; if(!isActive(c)) c.pin = true;
+    toast(`已拿出夹子${isActive(c)?'':'并置顶'} · ${c.t}`, true);
+  }else{
+    c.clip = true; c.pin = false; c.clipAgo = 0; c.noAuto = false;
+    toast(`${isUrgent(c)?'完成后自动收进夹子':'已放进夹子'} · ${c.t}`, true);
+  }
+  render();
+}
+function archive(id){ const c = C(id); if(!c || c.archived) return; snap(); c.archived = true; toast(`已正式归档 · ${c.t}`, true); render(); }
+function archiveMany(ids, label){
+  if(!ids.length) return;
+  snap(); ids.forEach(id => { const c = C(id); if(c) c.archived = true; });
+  toast(`${label} · ${ids.length} 条`, true); render();
+}
+/* 自动归档：在夹子里超过 N 天；撤销后该会话不再被自动归档 */
+function autoArchive(){
+  const ids = S.convs.filter(shouldAutoArchive).map(c => c.id);
+  if(!ids.length) return false;
+  const before = snapshot();
+  ids.forEach(id => { const c = C(id); c.archived = true; c.autoArchived = true; });
+  toast(`已自动归档 ${ids.length} 条（在夹子里超过 ${CFG.CLIP_AUTO_ARCHIVE_DAYS} 天）`, () => {
+    restore(before); ids.forEach(id => { const c = C(id); if(c) c.noAuto = true; }); render();
+  });
+  return true;
+}
+function parkProject(id){
+  const p = P(id); if(!p || p.loose) return;
+  snap();
+  if(isProjParked(p)){ p.parked = false; p.keep = true; p.wokeAgo = 0; toast(`已唤醒项目 · ${p.name}`, true); }
+  else{ p.parked = true; p.keep = false; toast(`已搁置项目 · ${p.name}`, true); }
+  render();
+}
+function hAction(t){
+  if(!t) return;
+  if(t.type==='p') return parkProject(t.id);
+  const c = C(t.id); if(!c) return;
+  if(inParkedProject(c)) return parkProject(c.p);
+  clipToggle(t.id);
+}
+function fastForward(){
+  S.convs.forEach(c => { if(c.s!=='running') c.ago += DAY; if(c.clipAgo != null) c.clipAgo += DAY; });
+  S.projects.forEach(p => { if(p.wokeAgo != null) p.wokeAgo += DAY; });
+  if(!autoArchive()) toast('时间快进 1 天');
+  render();
+}
+function cycleProject(id){
+  if(modeOf(id)==='collapsed'){ S.modes[id] = 'active'; return; }
+  if(mainOf(id).length) S.modes[id] = 'collapsed';
+  else if(clipOf(id).length){ pop = {pid:id, pinned:true, kb:false, sel:0}; }   // 主区为空：点项目 = 打开夹子
+}
+function targetOf(el){
+  if(!el) return null;
+  const {type, id} = el.dataset;
+  if(type==='conv') return {type:'c', id};
+  if(type==='project' || type==='pproject') return {type:'p', id};
+  return null;
+}
+function activate(el){
+  const {type, id, key} = el.dataset;
+  S.sel = key; lastIdx = rowsList().indexOf(el);
+  switch(type){
+    case 'conv': S.open = id; break;
+    case 'project': cycleProject(id); break;
+    case 'pproject': S.pexp[id] = !S.pexp[id]; break;
+    case 'group': S.gc[id] = !S.gc[id]; break;
+    case 'drawer': S.drawer = !S.drawer; break;
+  }
+  render();
+}
+function doAction(a, id){
+  if(a==='allmode'){
+    const open = anyProjectOpen();
+    visibleProjects().forEach(p => S.modes[p.id] = open ? 'collapsed' : 'active');
+  }else if(a==='clearfilter'){
+    S.q = ''; S.fAtt = S.fRun = false; $('#q').value = '';
+  }else if(a==='clip'){
+    if(pop && pop.pid===id && pop.pinned){ closePop(); return; }
+    return openPop(id, {pinned:true});
+  }
+  render();
+}
+
+/* ---------- 横扫 ---------- */
+function swipeLabels(k){
+  const [t, id] = k.split(':');
+  if(t==='c'){
+    const c = C(id);
+    let r;
+    if(c.s==='attention') r = isAllowHint(c) ? '放行' : '返工';
+    else if(c.s==='ready' && inMain(c)) r = '已阅';
+    else if(inClip(c)) r = '拿出夹子';
+    else r = c.pin ? '取消置顶' : '置顶';
+    const l = inParkedProject(c) ? '唤醒项目' : (inClip(c) ? '归档' : '放进夹子');
+    return {r, l};
+  }
+  const p = P(id);
+  const r = modeOf(id)==='collapsed' ? '展开' : '收起';
+  if(p.loose) return {r, l:''};
+  if(isProjParked(p)) return {r:'唤醒', l:'唤醒'};
+  return {r, l:'搁置'};
+}
+function doSwipe(k, dir){
+  const [t, id] = k.split(':');
+  if(t==='c'){
+    const c = C(id); if(!c) return;
+    if(dir==='r'){
+      if(c.s==='attention' || (c.s==='ready' && inMain(c))) approve(id);
+      else if(inClip(c)) clipToggle(id);
+      else pin(id);
+    }else{
+      if(inParkedProject(c)) parkProject(c.p);
+      else if(inClip(c)) archive(id);
+      else clipToggle(id);
+    }
+    return;
+  }
+  const p = P(id); if(!p) return;
+  if(!p.loose && (isProjParked(p) || dir==='l')) return parkProject(id);
+  if(dir==='r'){ S.modes[id] = modeOf(id)==='collapsed' ? 'active' : 'collapsed'; render(); }
+}
+/* 横扫：滑开只露出按钮，点按钮（或 ↵）才执行。
+   三个停靠点：左 / 中 / 右。手指 1:1 跟手；两端是硬挡板（碰到只给几像素阻尼回弹）；
+   中间是「软挡板」：从一侧滑回来会在中间轻轻顿一下，手指继续推一小段（NOTCH_PX）就越过去，惯性推不过去。 */
+let openSw = null;   // {k, rk, side: 1 = 露出左侧主操作 | -1 = 露出右侧, st: 滑开时的滚动位置}
+const swEl = rk => document.querySelector(`#sidebar .row[data-key="${rk}"]`)?.closest('.sw');
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+function curX(row){ const t = getComputedStyle(row).transform; return t && t!=='none' ? new DOMMatrixReadOnly(t).m41 : 0; }
+function paintSwipe(s, x){
+  const R = CFG.SWIPE_REVEAL, p = Math.min(1, Math.abs(x)/R);
+  s.row.style.transform = x ? `translateX(${x}px)` : '';
+  s.L.style.opacity = x>0 ? Math.min(1, x/(R*.55)) : 0;
+  s.R.style.opacity = x<0 ? Math.min(1, -x/(R*.55)) : 0;
+  s.L.style.setProperty('--p', x>0 ? p : 0);
+  s.R.style.setProperty('--p', x<0 ? p : 0);
+}
+function prepSwipe(w){
+  const row = w.querySelector('.row');
+  const s = {w, k:w.dataset.sw, rk:row.dataset.key, row, L:w.querySelector('.sw-l'), R:w.querySelector('.sw-r')};
+  s.lab = swipeLabels(s.k);
+  s.L.innerHTML = s.lab.r ? `<span class="chip">${s.lab.r}</span>` : '';
+  s.R.innerHTML = s.lab.l ? `<span class="chip ${s.lab.l==='归档'?'arch':'park'}">${s.lab.l}</span>` : '';
+  return s;
+}
+/* 把一段手指位移推进到行的位置上（含挡板）。s.x 是未加阻尼的位置，s.armed 是本侧滑开过的最大距离 */
+function advance(s, d){
+  if(!d) return;
+  const R = CFG.SWIPE_REVEAL, dir = Math.sign(d);
+  s.dir = dir;
+  if(s.notch){                                   // 正被中间软挡板接住
+    if(dir === s.notch.dir){
+      s.notch.p += Math.abs(d);
+      if(s.notch.p < CFG.NOTCH_PX){ s.x = dir * CFG.NOTCH_GIVE * (s.notch.p / CFG.NOTCH_PX); return; }
+      s.x = dir * CFG.NOTCH_GIVE; s.notch = null; s.armed = CFG.NOTCH_GIVE;   // 推过去了
+      return;
+    }
+    s.notch = null;                              // 反向离开挡板
+  }
+  let nx = s.x + d;
+  if(s.x !== 0 && Math.sign(nx) !== Math.sign(s.x)){
+    if(s.armed >= R*CFG.NOTCH_ARM){ s.x = 0; s.notch = {dir, p:0}; return; }   // 从一侧回到中间：接住
+    s.armed = 0;
+  }
+  if(!s.lab.l) nx = Math.max(nx, -CFG.NOTCH_GIVE);
+  const lim = R + CFG.SWIPE_OVER_RAW;
+  s.x = clamp(nx, -lim, lim);
+  s.armed = Math.max(s.armed, Math.abs(s.x));
+}
+/* 两端挡板外加阻尼 */
+function visualX(s){
+  const R = CFG.SWIPE_REVEAL, a = Math.abs(s.x);
+  return a <= R ? s.x : Math.sign(s.x) * (R + (a-R)*CFG.SWIPE_RUBBER);
+}
+/* 松手停在哪：沿运动方向前推一点，取最近的停靠点；被中间挡板接住时停中间 */
+function pickStop(s){
+  if(s.notch) return 0;
+  const R = CFG.SWIPE_REVEAL, v = clamp(s.x, -R, R) + (s.dir||0) * R * CFG.SWIPE_PROJECT;
+  let best = 0;
+  for(const t of (s.lab.l ? [R, -R] : [R])) if(Math.abs(v-t) < Math.abs(v-best)) best = t;
+  return Math.sign(best);
+}
+function startSwipe(s){
+  const rk = s.w.querySelector('.row').dataset.key;
+  if(openSw && openSw.rk !== rk) closeSwipe();
+  Object.assign(s, prepSwipe(s.w));
+  s.startSide = (openSw && openSw.rk===rk) ? openSw.side : 0;
+  let x0 = curX(s.row);                          // 从当前视觉位置接续，不跳变
+  if(!s.lab.l) x0 = Math.max(0, x0);
+  s.x = x0; s.armed = Math.abs(x0); s.notch = null; s.dir = 0; s.lastDx = 0;
+  s.row.classList.remove('anim'); s.row.classList.add('swiping');
+  s.w.classList.remove('open');
+  paintSwipe(s, visualX(s));
+}
+function moveSwipe(s, dx){
+  advance(s, dx - s.lastDx); s.lastDx = dx;
+  paintSwipe(s, visualX(s));
+}
+function settle(s, side){
+  s.row.classList.add('anim');
+  paintSwipe(s, side * CFG.SWIPE_REVEAL);
+  if(side){ s.w.classList.add('open'); openSw = {k:s.k, rk:s.rk, side, st:$('#scroll').scrollTop}; }
+  else{
+    s.w.classList.remove('open');
+    if(openSw && openSw.rk===s.rk) openSw = null;
+    setTimeout(() => { if(!s.row.style.transform) s.row.classList.remove('swiping'); }, 230);
+  }
+}
+function endSwipe(s){ settle(s, pickStop(s)); }
+function resetSwipe(s){ settle(s, s.startSide || 0); }
+function closeSwipe(){
+  if(!openSw) return;
+  const w = swEl(openSw.rk); openSw = null;
+  if(w) settle(prepSwipe(w), 0);
+}
+function reapplyOpen(){
+  if(!openSw) return;
+  const w = swEl(openSw.rk);
+  if(!w){ openSw = null; return; }
+  const s = prepSwipe(w);
+  if(openSw.side<0 && !s.lab.l){ openSw = null; return; }
+  s.row.classList.add('swiping'); w.classList.add('open');
+  paintSwipe(s, openSw.side*CFG.SWIPE_REVEAL);
+}
+function confirmSwipe(){
+  if(!openSw) return;
+  const {k, side} = openSw; openSw = null;
+  doSwipe(k, side>0 ? 'r' : 'l');
+}
+
+/* 触控板：手指在板上时 1:1 跟手（含挡板）；一旦检测到松手后的惯性（同向、位移连续变小），
+   立刻吸附到最近的停靠点并吞掉剩余惯性。惯性只会同向衰减，所以出现反向、或同向重新加速，
+   都当作手指新的动作，立即接着滑。 */
+let wl = null;   // 进行中的触控板手势
+function beginWheel(w, d){
+  wl = {w, prev:0, prevD:0, peak:0, decay:0, locked:false, lockSign:0};
+  startSwipe(wl);
+  wl.t = setTimeout(endWheel, CFG.WHEEL_QUIET_MS);
+  feedWheel(d);
+}
+function feedWheel(d){
+  const s = wl;
+  const w = swEl(s.rk);
+  if(!w){ clearTimeout(s.t); wl = null; return; }
+  if(w !== s.w){   // 后台刷新换掉了 DOM：接到新节点上
+    const keep = {x:s.x, armed:s.armed, notch:s.notch, dir:s.dir, startSide:s.startSide};
+    Object.assign(s, prepSwipe(w), keep); s.row.classList.add('swiping');
+  }
+  const a = Math.abs(d);
+  if(s.prevD && Math.sign(d) === Math.sign(s.prevD)){ s.decay = a <= s.prev ? s.decay+1 : 0; s.peak = Math.max(s.peak, a); }
+  else{ s.decay = 0; s.peak = a; }
+  s.prev = a; s.prevD = d;
+  if(s.decay >= CFG.INERTIA_STEPS && a < s.peak*CFG.INERTIA_RATIO){ lockWheel(); return; }
+  advance(s, d);
+  paintSwipe(s, visualX(s));
+}
+function lockWheel(){
+  const s = wl;
+  settle(s, pickStop(s));
+  s.locked = true; s.lockSign = Math.sign(s.prevD) || 1;
+}
+function endWheel(){
+  const s = wl; wl = null;
+  if(s && !s.locked) settle(s, pickStop(s));
+}
+function onWheel(e){
+  if(wl){
+    e.preventDefault();                       // 手势期间吞掉该行上的所有滚轮事件（含惯性、竖向抖动）
+    clearTimeout(wl.t); wl.t = setTimeout(endWheel, CFG.WHEEL_QUIET_MS);
+    const d = -e.deltaX;
+    if(!d) return;
+    if(wl.locked){
+      const a = Math.abs(d);
+      const reverse = Math.sign(d) !== wl.lockSign && a >= CFG.WHEEL_REVERSE_MIN;
+      const reaccel = Math.sign(d) === wl.lockSign && a >= 3 && a > wl.prev*CFG.WHEEL_REACCEL;
+      if(reverse || reaccel){
+        const w = swEl(wl.rk); clearTimeout(wl.t); wl = null;
+        if(w) beginWheel(w, d);
+      }else wl.prev = a;
+      return;
+    }
+    feedWheel(d);
+    return;
+  }
+  if(Math.abs(e.deltaX) <= Math.abs(e.deltaY)*CFG.WHEEL_AXIS_RATIO) return;
+  const w = e.target.closest('.sw'); if(!w) return;
+  e.preventDefault();
+  beginWheel(w, -e.deltaX);
+}
+
+/* ---------- 拖拽：放进 / 拿出夹子 ---------- */
+function clearDropMarks(){
+  document.querySelectorAll('.drop,.droprow').forEach(x => x.classList.remove('drop','droprow'));
+  $('#sidebar').classList.remove('dropback');
+}
+function startDrag(s, e){
+  closeSwipe();
+  const c = C(s.cid);
+  s.from = s.pr ? 'clip' : 'main';
+  s.pid = pidOf(c);
+  s.ghost = document.createElement('div');
+  s.ghost.className = 'ghost';
+  s.ghost.innerHTML = `${ring(c)}<span class="title">${esc(c.t)}</span><span class="gl"></span>`;
+  document.body.appendChild(s.ghost);
+  document.body.classList.add('dragging');
+  s.row.classList.add('dragsrc');
+  clearTimeout(popHoverT);
+  moveDrag(s, e);
+}
+function moveDrag(s, e){
+  s.ghost.style.left = e.clientX + 'px'; s.ghost.style.top = e.clientY + 'px';
+  clearDropMarks();
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  let ok = false;
+  if(s.from==='main'){
+    const b = el && el.closest('#sidebar .clipb'), prow = el && el.closest('#sidebar .prow[data-type="project"]');
+    const pid = (b && b.dataset.id) || (prow && prow.dataset.id);
+    if(pid===s.pid){
+      ok = true;
+      document.querySelector(`#sidebar .clipb[data-id="${pid}"]`)?.classList.add('drop');
+      document.querySelector(`#sidebar .prow[data-id="${pid}"]`)?.classList.add('droprow');
+    }
+    s.ghost.querySelector('.gl').textContent = ok ? '松手放进夹子' : '拖到本项目的 📎';
+  }else{
+    ok = !!(el && el.closest('#sidebar'));
+    if(ok) $('#sidebar').classList.add('dropback');
+    s.ghost.querySelector('.gl').textContent = ok ? '松手拿回' : '拖到侧栏拿回';
+  }
+  s.ok = ok; s.ghost.classList.toggle('ok', ok);
+}
+function endDrag(s){
+  clearDropMarks();
+  s.ghost.remove();
+  document.body.classList.remove('dragging');
+  if(s.ok) clipToggle(s.cid); else render();
+}
+
+/* ---------- 悬停说明 ----------
+   带 data-tip 的元素：首次停留 TIP_DELAY_MS 显示；刚收起不久移到别的图标立即显示（同 macOS）。
+   拖拽 / 横扫 / 菜单打开时不显示；📎 的浮层打开时也不显示，避免盖住浮层。 */
+let tipT = null, tipFor = null, tipWarm = 0;
+function tipAllowed(t){
+  return t.isConnected && !document.body.classList.contains('dragging') && !(sw && sw.on) && !wl && !ctxOpen()
+    && !(pop && t.closest('.clipb'));
+}
+function showTip(t){
+  if(!tipAllowed(t)) return;
+  const el = $('#tip'), k = t.dataset.tipKbd, sub = t.dataset.tipSub;
+  el.innerHTML = `<b>${esc(t.dataset.tip)}</b>${k?`<span class="k">${esc(k)}</span>`:''}${sub?`<span class="s">${esc(sub)}</span>`:''}`;
+  const r = t.getBoundingClientRect(), w = el.offsetWidth, h = el.offsetHeight;
+  let top = r.bottom + 6;
+  if(top + h > innerHeight - 6) top = r.top - h - 6;
+  el.style.left = Math.max(6, Math.min(innerWidth - w - 6, r.left + r.width/2 - w/2)) + 'px';
+  el.style.top = top + 'px';
+  el.classList.add('show');
+}
+function hideTip(){
+  clearTimeout(tipT); tipT = null; tipFor = null;
+  const el = $('#tip');
+  if(el && el.classList.contains('show')){ tipWarm = Date.now() + CFG.TIP_WARM_MS; el.classList.remove('show'); }
+}
+function onTipOver(e){
+  const t = e.target.closest?.('[data-tip]');
+  if(t === tipFor) return;
+  if(!t){ if(tipFor) hideTip(); return; }
+  /* 后台刷新换了 DOM，但还是同一个说明：接着显示，不闪 */
+  if(tipFor && !tipFor.isConnected && $('#tip').classList.contains('show') && t.dataset.tip === tipFor.dataset.tip){ tipFor = t; return; }
+  hideTip(); tipFor = t;
+  tipT = setTimeout(() => showTip(t), Date.now() < tipWarm ? 40 : CFG.TIP_DELAY_MS);
+}
+function onTipOut(e){
+  const t = e.target.closest?.('[data-tip]');
+  if(t && t === tipFor && !(e.relatedTarget && t.contains(e.relatedTarget))) hideTip();
+}
+
+/* ---------- 右键菜单 ---------- */
+let ctxItems = [];
+function showCtx(t, x, y){
+  const items = [];
+  if(t.type==='c'){
+    const c = C(t.id);
+    items.push(['打开', '↵', () => { S.open = c.id; render(); }]);
+    if(c.s==='attention') items.push([isAllowHint(c)?'放行':'交回返工', '空格', () => approve(c.id)]);
+    if(c.s==='ready' && inMain(c)) items.push(['标记已阅', '空格', () => approve(c.id)]);
+    items.push('-');
+    items.push([c.pin?'取消置顶':'置顶', 'P', () => pin(c.id)]);
+    items.push([hLabel(c), 'H', () => hAction(t)]);
+    items.push(['正式归档', 'E', () => archive(c.id)]);
+  }else{
+    const p = P(t.id);
+    if(!isProjParked(p)){
+      items.push([modeOf(p.id)==='collapsed'?'展开':'收起', modeOf(p.id)==='collapsed'?'→':'←', () => { S.modes[p.id] = modeOf(p.id)==='collapsed'?'active':'collapsed'; render(); }]);
+      const n = clipOf(p.id).length;
+      if(n){
+        items.push([`打开待归档夹（${n}）`, '', () => openPop(p.id, {pinned:true})]);
+        items.push(['夹子全部归档', '', () => archiveMany(clipOf(p.id).map(c=>c.id), '全部归档')]);
+      }
+    }
+    if(!p.loose){ if(items.length) items.push('-'); items.push([isProjParked(p)?'唤醒项目':'搁置项目', 'H', () => parkProject(p.id)]); }
+  }
+  ctxItems = items.filter(i => i!=='-');
+  const m = $('#ctx');
+  let n = 0;
+  m.innerHTML = items.map(i => i==='-' ? '<div class="sepl"></div>' : `<div class="it" data-i="${n++}"><span>${i[0]}</span><kbd>${i[1]}</kbd></div>`).join('');
+  m.classList.add('show');
+  const r = m.getBoundingClientRect();
+  m.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
+  m.style.top = Math.min(y, innerHeight - r.height - 8) + 'px';
+}
+const hideCtx = () => $('#ctx').classList.remove('show');
+const ctxOpen = () => $('#ctx').classList.contains('show');
+
+/* =========================================================
+   模拟实时变化（仅 Demo）
+   ========================================================= */
+const rnd = (a,b) => a + Math.floor(Math.random()*(b-a+1));
+const pick = a => a[Math.floor(Math.random()*a.length)];
+let sw = null;
+function tick(){
+  if(!S.sim) return;
+  const msgs = [];
+  const attN = () => S.convs.filter(c => alive(c) && c.s==='attention').length;
+  for(const c of S.convs){
+    if(!alive(c) || c.s!=='running') continue;
+    c.ago = 0;
+    c.pr = Math.min(1, (c.pr||0) + .05 + Math.random()*.09);
+    if(c.d != null && !c.ver) c.d += rnd(0, 9);
+    if(c.pr < 1) continue;
+    if(c.ver){
+      const tot = rnd(20, 60); c.ver = false;
+      if(Math.random() < .7 || attN() >= CFG.SIM_MAX_ATTENTION){ c.s = 'ready'; c.vf = {pass:tot, total:tot}; }
+      else{ const f = rnd(1, 4); c.s = 'attention'; c.vf = {pass:tot-f, total:tot}; c.hint = `验证失败 · ${tot-f}/${tot} 通过`; msgs.push(`${c.t} 需要你处理`); }
+    }else if(c.br && Math.random() < .6){ c.ver = true; c.pr = 0; }
+    else if(Math.random() < .55 || attN() >= CFG.SIM_MAX_ATTENTION){ c.s = 'ready'; }
+    else{ c.s = 'attention'; c.hint = pick(Math.random() < .6 ? HINTS_ALLOW : HINTS_ASK); msgs.push(`${c.t} 需要你处理`); }
+  }
+  const running = S.convs.filter(c => alive(c) && c.s==='running').length;
+  if(running < CFG.SIM_MAX_RUNNING && Math.random() < .3){
+    const idle = S.convs.filter(c => alive(c) && c.s==='idle');
+    if(idle.length){
+      const c = pick(idle);
+      const proj = c.p ? P(c.p) : null;
+      const why = proj && proj.parked ? '（来自搁置区，照样浮到顶部）'
+                : proj && isAutoParked(proj) ? '（项目自动从搁置区回来）'
+                : inClip(c) ? '（从夹子里浮出）' : '';
+      c.s = 'running'; c.pr = .04; c.ago = 0; if(c.d == null) c.d = rnd(3, 40);
+      msgs.push(`${projName(c)} · ${c.t} 开始运行${why}`);
+    }
+  }
+  const archived = autoArchive();
+  if(!archived && msgs.length && Date.now() > undoUntil) toast(msgs[msgs.length-1]);
+  if(!(sw && sw.on) && !wl) render();
+}
+
+/* =========================================================
+   事件
+   ========================================================= */
+function init(){
+  $('#canvas').innerHTML = `<div class="chead" id="chead"></div><div class="cbody"><div class="cwrap"><div id="cview"></div><div class="panel">${buildPanel()}</div></div></div>`;
+  const sidebar = $('#sidebar'), qEl = $('#q'), popEl = $('#pop');
+  let suppressClick = false;
+  const swallowClick = () => { suppressClick = true; setTimeout(() => suppressClick = false, 0); };
+
+  sidebar.addEventListener('mousedown', e => {
+    if(e.target.closest('button')) e.preventDefault();
+    if(!e.target.closest('input') && document.activeElement===qEl) qEl.blur();
+  });
+  popEl.addEventListener('mousedown', e => e.preventDefault());
+  sidebar.addEventListener('click', e => {
+    if(suppressClick){ suppressClick = false; return; }
+    const act = e.target.closest('.sw.open .sw-l, .sw.open .sw-r');
+    if(act){ confirmSwipe(); return; }
+    if(openSw){ const onOpen = e.target.closest('.sw.open'); closeSwipe(); if(onOpen) return; }
+    const lens = e.target.closest('[data-lens]');
+    if(lens){ S.lens = lens.dataset.lens; render(); return; }
+    const a = e.target.closest('[data-action]');
+    if(a){ doAction(a.dataset.action, a.dataset.id); return; }
+    const r = e.target.closest('[data-key]');
+    if(r) activate(r);
+  });
+  sidebar.addEventListener('contextmenu', e => {
+    const r = e.target.closest('[data-key]'); if(!r) return;
+    const t = targetOf(r); if(!t) return;
+    e.preventDefault();
+    S.sel = r.dataset.key; lastIdx = rowsList().indexOf(r); render();
+    showCtx(t, e.clientX, e.clientY);
+  });
+  $('#ctx').addEventListener('click', e => {
+    const it = e.target.closest('[data-i]'); if(!it) return;
+    hideCtx(); ctxItems[+it.dataset.i][2]();
+  });
+  document.addEventListener('mousedown', e => {
+    if(ctxOpen() && !e.target.closest('#ctx')) hideCtx();
+    if(openSw && !e.target.closest('#sidebar')) closeSwipe();
+    if(pop && pop.pinned && !e.target.closest('#pop') && !e.target.closest('.clipb')) closePop();
+  });
+
+  /* 悬停说明 */
+  document.addEventListener('mouseover', onTipOver);
+  document.addEventListener('mouseout', onTipOut);
+  ['mousedown','wheel','keydown'].forEach(ev => document.addEventListener(ev, hideTip, {capture:true, passive:true}));
+
+  /* 浮层：悬停 📎 预览 */
+  sidebar.addEventListener('mouseover', e => {
+    if(document.body.classList.contains('dragging')) return;
+    const b = e.target.closest('.clipb');
+    if(!b || b.classList.contains('empty')) return;
+    clearTimeout(popCloseT);
+    if(pop && pop.pid===b.dataset.id) return;
+    if(pop && pop.pinned) return;
+    clearTimeout(popHoverT);
+    popHoverT = setTimeout(() => openPop(b.dataset.id), pop ? 0 : CFG.POP_HOVER_MS);   // 已有浮层：直接切过去
+  });
+  sidebar.addEventListener('mouseout', e => {
+    const b = e.target.closest('.clipb'); if(!b) return;
+    if(e.relatedTarget && (b.contains(e.relatedTarget) || e.relatedTarget.closest?.('#pop'))) return;
+    clearTimeout(popHoverT);
+    if(pop && !pop.pinned) schedulePopClose();
+  });
+  popEl.addEventListener('mouseenter', () => clearTimeout(popCloseT));
+  popEl.addEventListener('mouseleave', () => { if(pop && !pop.pinned) schedulePopClose(); });
+  popEl.addEventListener('click', e => {
+    if(suppressClick){ suppressClick = false; return; }
+    if(!pop) return;
+    const b = e.target.closest('[data-pact]'), row = e.target.closest('.pop-row');
+    if(b){
+      const a = b.dataset.pact;
+      pop.pinned = true;
+      if(a==='all'){ const ids = popItems().map(c=>c.id); popAct('arch', ids, () => archiveMany(ids, '全部归档')); }
+      else if(a==='quick'){ const ids = popItems().filter(c => ageInClip(c) > CFG.CLIP_QUICK_DAYS*DAY).map(c=>c.id); popAct('arch', ids, () => archiveMany(ids, `归档 ${CFG.CLIP_QUICK_DAYS} 天以上的`)); }
+      else if(a==='back' && row){ const id = row.dataset.cid; popAct('back', [id], () => clipToggle(id)); }
+      else if(a==='arch' && row){ const id = row.dataset.cid; popAct('arch', [id], () => archive(id)); }
+      return;
+    }
+    if(row){ pop.pinned = true; pop.sel = +row.dataset.i; S.open = row.dataset.cid; render(); }
+  });
+
+  /* 指针：横扫（横向）/ 拖拽进出夹子（竖向，或从浮层拖出） */
+  document.addEventListener('pointerdown', e => {
+    if(e.button !== 0) return;
+    if(e.target.closest('.pico,.pbtn,.sw-l,.sw-r')) return;
+    const w = e.target.closest('#sidebar .sw'), pr = e.target.closest('#pop .pop-row');
+    if(!w && !pr) return;
+    const cid = pr ? pr.dataset.cid : (w.dataset.sw.startsWith('c:') ? w.dataset.sw.slice(2) : null);
+    sw = {w, pr, src:pr||w, row: w ? w.querySelector('.row') : pr, px:e.clientX, py:e.clientY, on:false, mode:null, id:e.pointerId, cid};
+  });
+  document.addEventListener('pointermove', e => {
+    if(!sw || e.pointerId !== sw.id) return;
+    const dx = e.clientX - sw.px, dy = e.clientY - sw.py, adx = Math.abs(dx), ady = Math.abs(dy);   // px/py：按下点；s.x 留给行位置
+    if(!sw.on){
+      const canDrag = sw.cid && (sw.pr || !inClip(C(sw.cid)));
+      if(sw.w && adx > 8 && adx > ady*1.3){ sw.on = true; sw.mode = 'swipe'; sw.src.setPointerCapture(e.pointerId); startSwipe(sw); moveSwipe(sw, dx); }
+      else if(canDrag && (sw.pr ? Math.hypot(dx,dy) > CFG.DRAG_START : (ady > CFG.DRAG_START && ady >= adx))){
+        sw.on = true; sw.mode = 'drag'; sw.src.setPointerCapture(e.pointerId); startDrag(sw, e);
+      }
+      else if(ady > 12) sw = null;
+      return;
+    }
+    if(sw.mode==='swipe') moveSwipe(sw, dx); else moveDrag(sw, e);
+  });
+  const endPointer = cancel => {
+    if(!sw) return;
+    if(sw.on){
+      if(sw.mode==='swipe'){ cancel ? resetSwipe(sw) : endSwipe(sw); }
+      else{ if(cancel) sw.ok = false; endDrag(sw); }
+      swallowClick();
+    }
+    sw = null;
+  };
+  document.addEventListener('pointerup', () => endPointer(false));
+  document.addEventListener('pointercancel', () => endPointer(true));
+
+  /* 触控板双指横扫（逻辑见 onWheel） */
+  $('#scroll').addEventListener('wheel', onWheel, {passive:false});
+  $('#drawer').addEventListener('wheel', onWheel, {passive:false});
+  $('#scroll').addEventListener('scroll', () => {
+    if(pop) renderPop({instant:true});
+    if(openSw && !wl && !(sw && sw.on) && Math.abs($('#scroll').scrollTop - openSw.st) > CFG.SCROLL_CLOSE_PX) closeSwipe();
+  });
+
+  /* 过滤条 */
+  qEl.addEventListener('input', () => { S.q = qEl.value; render(); });
+  $('#tAtt').addEventListener('click', () => { S.fAtt = !S.fAtt; render(); });
+  $('#tRun').addEventListener('click', () => { S.fRun = !S.fRun; render(); });
+
+  /* 主视口 */
+  $('#cview').addEventListener('click', e => {
+    const b = e.target.closest('[data-cact]'); if(!b) return;
+    if(b.dataset.cact==='approve') approve(S.open);
+  });
+  $('#simSw').addEventListener('change', e => { S.sim = e.target.checked; render(); });
+  $('#glassSw').addEventListener('change', e => { S.glass = e.target.checked; render(); });
+  $('#themeSeg').addEventListener('click', e => { const b = e.target.closest('button'); if(b){ S.theme = b.dataset.theme; render(); } });
+  $('#ffBtn').addEventListener('click', fastForward);
+  $('#resetBtn').addEventListener('click', () => { localStorage.removeItem(CFG.STORE_KEY); S = fresh(); pop = null; qEl.value = ''; undoSnap = null; autoArchive(); render(); });
+  matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if(S.theme==='system') render(); });
+  addEventListener('resize', () => { if(pop) renderPop(); });
+
+  /* 键盘 */
+  document.addEventListener('keydown', e => {
+    const inInput = e.target === qEl, mod = e.metaKey || e.ctrlKey;
+    if(mod && e.key.toLowerCase()==='k'){ e.preventDefault(); closePop(); qEl.focus(); qEl.select(); return; }
+    if(mod && /^[1-4]$/.test(e.key)){ e.preventDefault(); S.lens = LENSES[+e.key-1][0]; render(); return; }
+    if(e.key==='Escape' && ctxOpen()){ hideCtx(); return; }
+    if(openSw && !inInput){
+      if(e.key==='Enter'){ e.preventDefault(); confirmSwipe(); return; }
+      if(e.key==='Escape'){ closeSwipe(); return; }
+    }
+
+    /* 浮层打开（固定）时，键盘作用于浮层 */
+    if(pop && pop.pinned && !inInput){
+      const items = popItems(), cur = items[pop.sel];
+      switch(e.key){
+        case 'ArrowDown': case 'ArrowUp':
+          e.preventDefault(); pop.kb = true;
+          pop.sel = e.key==='ArrowDown' ? Math.min(items.length-1, pop.sel+1) : Math.max(0, pop.sel-1);
+          if(items[pop.sel]) S.open = items[pop.sel].id;
+          render(); return;
+        case 'Enter': e.preventDefault(); if(cur){ S.open = cur.id; render(); } return;
+        case 'h': case 'H': if(cur) popAct('back', [cur.id], () => clipToggle(cur.id)); return;
+        case 'e': case 'E': case 'Backspace': case 'Delete':
+          e.preventDefault();
+          if(mod){ const ids = items.map(c=>c.id); popAct('arch', ids, () => archiveMany(ids, '全部归档')); }
+          else if(cur) popAct('arch', [cur.id], () => archive(cur.id));
+          return;
+        case 'Escape': case 'ArrowLeft': e.preventDefault(); closePop(); return;
+      }
+      if(!mod) return;
+    }
+
+    if(e.key==='Escape'){
+      if(pop){ closePop(); return; }
+      if(inInput || S.q || S.fAtt || S.fRun){ S.q = ''; S.fAtt = S.fRun = false; qEl.value = ''; qEl.blur(); render(); }
+      return;
+    }
+    if(inInput){
+      if(e.key==='ArrowDown' || e.key==='Enter'){
+        e.preventDefault(); qEl.blur();
+        const first = document.querySelector('#scroll [data-type="conv"]');
+        if(first) activate(first);
+      }
+      return;
+    }
+    if(mod || e.altKey) return;
+    if(e.target.tagName==='BUTTON') e.target.blur();
+    const rows = rowsList();
+    const i = rows.findIndex(r => r.dataset.key === S.sel);
+    const el = rows[i];
+    switch(e.key){
+      case 'ArrowDown': case 'ArrowUp': {
+        e.preventDefault();
+        const j = e.key==='ArrowDown' ? Math.min(rows.length-1, i+1) : Math.max(0, i<0 ? 0 : i-1);
+        const t = rows[j]; if(!t) break;
+        S.sel = t.dataset.key; lastIdx = j;
+        if(t.dataset.type==='conv') S.open = t.dataset.id;
+        render();
+        document.querySelector(`#sidebar [data-key="${S.sel}"]`)?.scrollIntoView({block:'nearest'});
+        break;
+      }
+      case 'ArrowLeft': case 'ArrowRight': {
+        if(!el) break; e.preventDefault();
+        const right = e.key==='ArrowRight', {type, id} = el.dataset;
+        if(type==='project'){
+          if(right){
+            if(modeOf(id)==='collapsed') S.modes[id] = 'active';
+            else if(clipOf(id).length){ pop = {pid:id, pinned:true, kb:true, sel:0}; const f = popItems()[0]; if(f) S.open = f.id; }
+          }else S.modes[id] = 'collapsed';
+        }
+        else if(type==='group') S.gc[id] = !right;
+        else if(type==='drawer') S.drawer = right;
+        else if(type==='pproject') S.pexp[id] = right;
+        render(); break;
+      }
+      case 'Enter': e.preventDefault(); if(el) activate(el); break;
+      case ' ': { e.preventDefault(); const t = targetOf(el); if(t && t.type==='c') approve(t.id); break; }
+      case 'h': case 'H': { const t = targetOf(el); if(t){ lastIdx = i; hAction(t); } break; }
+      case 'e': case 'E': case 'Backspace': case 'Delete': {
+        const t = targetOf(el); if(t && t.type==='c'){ e.preventDefault(); lastIdx = i; archive(t.id); } break;
+      }
+      case 'p': case 'P': { const t = targetOf(el); if(t && t.type==='c') pin(t.id); break; }
+    }
+  });
+
+  autoArchive();
+  render();
+  setInterval(tick, CFG.SIM_INTERVAL_MS);
+}
+init();
+</script>
+</body>
+</html>
