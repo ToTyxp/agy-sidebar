@@ -4,6 +4,8 @@ import vm from 'node:vm';
 
 import { CFG, DAY, parseAgoMinutes, fmtAgo, parseCssColor, esc } from '../src/runtime/config.js';
 import { createStateStore } from '../src/runtime/state.js';
+import { GROUPS } from '../src/runtime/render.js';
+import { serializeElectronMenu } from '../src/runtime/overlays.js';
 import { bundleRuntime, loadAssets } from '../src/cli/bundle.mjs';
 import { pickPageTarget } from '../src/cli/cdp.mjs';
 import { assertAntigravityTargets } from '../src/cli/guard.mjs';
@@ -131,4 +133,45 @@ test('CDP target selection skips splash data: URLs and guards against Codex/Chat
     () => assertAntigravityTargets([{ type: 'page', title: 'Codex', url: 'https://chatgpt.com/codex' }], 9222),
     /已拒绝注入/
   );
+});
+
+test('Electron native menu serializer & stage group hold rules', () => {
+  assert.equal(CFG.ATTENTION_HOLD_MS, 8000);
+  assert.equal(CFG.READY_BLUR_DISMISS_MS, 10000);
+
+  // 待处理 8 秒停留期间不重复出现在「运行中」或「待验收」
+  const heldRunning = { id: 'c1', s: 'running', holdAtt: true };
+  const dummyStore = { isClipped: () => false };
+  assert.equal(GROUPS[0].pred(heldRunning, dummyStore), true);
+  assert.equal(GROUPS[1].pred(heldRunning, dummyStore), false);
+  assert.equal(GROUPS[2].pred(heldRunning, dummyStore), false);
+  const cbMap = new Map();
+  let called = '';
+  const serialized = serializeElectronMenu(
+    [
+      '-',
+      { id: 'rename', label: '重命名', onClick: () => { called = 'rename'; } },
+      '-',
+      '-',
+      {
+        id: 'copy',
+        label: '复制',
+        submenu: [
+          { id: 'copy-name', label: '复制会话名', onClick: () => { called = 'copy-name'; } },
+        ],
+      },
+      { id: 'clip', label: '放进夹子', kbd: 'H', onClick: () => { called = 'clip'; } },
+      '-',
+    ],
+    cbMap
+  );
+  // 首尾与连续分隔线自动折叠
+  assert.equal(serialized.length, 4);
+  assert.equal(serialized[0].label, '重命名');
+  assert.equal(serialized[1].type, 'separator');
+  assert.equal(serialized[2].type, 'submenu');
+  assert.equal(serialized[2].submenu[0].label, '复制会话名');
+  assert.equal(serialized[3].label, '放进夹子  (H)');
+  cbMap.get('copy-name')();
+  assert.equal(called, 'copy-name');
 });

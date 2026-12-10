@@ -3,10 +3,88 @@ import { CFG, DAY, LOOSE, esc, fmtAgo } from './config.js';
 import { ICONS, ring } from './icons.js';
 
 export const GROUPS = [
-  { id: 'attention', name: '待处理', pred: (c) => c.s === 'attention' },
-  { id: 'running', name: '运行中', pred: (c) => c.s === 'running' },
-  { id: 'ready', name: '待验收', pred: (c, store) => c.s === 'ready' && !store.isClipped(c) },
+  { id: 'attention', name: '待处理', pred: (c) => c.s === 'attention' || Boolean(c.holdAtt) },
+  { id: 'running', name: '运行中', pred: (c) => c.s === 'running' && !c.holdAtt },
+  { id: 'ready', name: '待验收', pred: (c, store) => c.s === 'ready' && !c.holdAtt && !store.isClipped(c) },
 ];
+
+export function flipPatch(container, nextHtml, { enabled = true, durationMs = CFG.LIST_ANIM_MS } = {}) {
+  const prevScrollTop = container.scrollTop;
+  const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  const canAnimate = enabled && !reduced && container.childElementCount > 0;
+
+  const prevRects = new Map();
+  let viewTop = 0;
+  let viewBottom = 0;
+
+  if (canAnimate) {
+    const cr = container.getBoundingClientRect();
+    viewTop = cr.top - 120;
+    viewBottom = cr.bottom + 120;
+    const measure = (key, el) => {
+      if (!el) return;
+      const r = el.getBoundingClientRect();
+      if (r.bottom < viewTop || r.top > viewBottom) return;
+      prevRects.set(key, r.top);
+    };
+    measure('__hr', container.querySelector('.as-hr'));
+    measure('__sec', container.querySelector('.as-sec'));
+    container.querySelectorAll('[data-key]').forEach((row) => {
+      const target = row.closest('.as-sw') || row;
+      measure(row.dataset.key, target);
+    });
+  }
+
+  container.innerHTML = nextHtml;
+  container.scrollTop = prevScrollTop;
+
+  if (!canAnimate || prevRects.size === 0) return;
+
+  const animated = [];
+  const invert = (key, el, allowEnter) => {
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.bottom < viewTop || r.top > viewBottom) return;
+    if (prevRects.has(key)) {
+      const dy = prevRects.get(key) - r.top;
+      if (Math.abs(dy) >= 1 && Math.abs(dy) <= 460) {
+        el.style.transition = 'none';
+        el.style.transform = `translate3d(0, ${dy.toFixed(1)}px, 0)`;
+        animated.push(el);
+      }
+    } else if (allowEnter) {
+      el.style.transition = 'none';
+      el.style.opacity = '0';
+      el.style.transform = 'translate3d(0, -5px, 0)';
+      animated.push(el);
+    }
+  };
+
+  invert('__hr', container.querySelector('.as-hr'), false);
+  invert('__sec', container.querySelector('.as-sec'), false);
+  container.querySelectorAll('[data-key]').forEach((row) => {
+    const key = row.dataset.key;
+    const target = row.closest('.as-sw') || row;
+    invert(key, target, key.startsWith('stage:') || key.startsWith('tree:'));
+  });
+
+  if (!animated.length) return;
+
+  void container.offsetHeight;
+  const ease = `transform ${durationMs}ms cubic-bezier(0.22, 1, 0.36, 1), opacity ${durationMs}ms ease`;
+  for (let i = 0; i < animated.length; i++) {
+    const el = animated[i];
+    el.style.transition = ease;
+    el.style.transform = '';
+    el.style.opacity = '';
+  }
+
+  setTimeout(() => {
+    for (let i = 0; i < animated.length; i++) {
+      if (animated[i].isConnected) animated[i].style.transition = '';
+    }
+  }, durationMs + 40);
+}
 
 export function createRenderer({ store, getLive, getPop }) {
   const { S } = store;

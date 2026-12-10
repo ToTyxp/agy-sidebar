@@ -401,6 +401,21 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+#agy-as-root .as-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 22px;
+  padding: 0 5px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--as-pop);
+  box-shadow: inset 0 0 0 1px var(--as-label4);
+  color: var(--as-label);
+  font: inherit;
+  line-height: 22px;
+  user-select: text;
+  -webkit-user-select: text;
+}
 #agy-as-root .as-meta,
 #agy-as-root .as-tail,
 #agy-as-pop .as-meta {
@@ -556,6 +571,8 @@ body.agy-as-dragging, body.agy-as-dragging * { cursor: grabbing !important; }
 /* ---------- Clip Popover ---------- */
 #agy-as-pop {
   position: fixed;
+  left: -9999px;
+  top: -9999px;
   z-index: 99960;
   width: 310px;
   padding: 6px;
@@ -742,12 +759,19 @@ body.agy-as-dragging, body.agy-as-dragging * { cursor: grabbing !important; }
   box-shadow: 0 6px 24px rgba(0, 0, 0, .18), 0 0 0 .5px var(--as-sep);
   font-size: 12px;
   opacity: 0;
+  visibility: hidden;
   transform: translateY(6px);
-  transition: .2s;
+  transition: opacity .2s, transform .2s, visibility 0s linear .2s;
   pointer-events: none;
   z-index: 15;
 }
-#agy-as-root .as-toast.show { opacity: 1; transform: none; pointer-events: auto; }
+#agy-as-root .as-toast.show {
+  opacity: 1;
+  visibility: visible;
+  transform: none;
+  transition: opacity .2s, transform .2s, visibility 0s;
+  pointer-events: auto;
+}
 #agy-as-root .as-toast .as-msg { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #agy-as-root .as-toast button {
   border: 0;
@@ -778,6 +802,7 @@ body.agy-as-dragging, body.agy-as-dragging * { cursor: grabbing !important; }
 }
 #agy-as-ctx.show { display: block; }
 #agy-as-ctx .as-it {
+  position: relative;
   display: flex;
   align-items: center;
   height: 24px;
@@ -786,9 +811,29 @@ body.agy-as-dragging, body.agy-as-dragging * { cursor: grabbing !important; }
   color: var(--as-label);
   cursor: default;
 }
+#agy-as-ctx .as-it.danger { color: #d93025; }
+#agy-as-ctx[data-as-theme="dark"] .as-it.danger { color: #ff6b6b; }
+#agy-as-ctx .as-it.disabled { opacity: .45; pointer-events: none; }
 #agy-as-ctx .as-it span { flex: 1; }
 #agy-as-ctx .as-it kbd { font: 12px var(--as-font); color: var(--as-label3); }
+#agy-as-ctx .as-it .as-sub-arrow { flex: none; margin-left: 8px; font-size: 11px; color: var(--as-label3); }
+#agy-as-ctx .as-sub-menu {
+  display: none;
+  position: absolute;
+  left: calc(100% + 4px);
+  top: -5px;
+  min-width: 170px;
+  padding: 5px;
+  border-radius: 8px;
+  background: var(--as-menu);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  backdrop-filter: blur(24px) saturate(180%);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .22), 0 0 0 .5px var(--as-sep);
+}
+#agy-as-ctx .as-it.as-has-sub:hover > .as-sub-menu { display: block; }
 #agy-as-ctx .as-it:hover { background: var(--as-fill2); color: var(--as-label); }
+#agy-as-ctx .as-it.danger:hover { color: #d93025; }
+#agy-as-ctx[data-as-theme="dark"] .as-it.danger:hover { color: #ff6b6b; }
 #agy-as-ctx .as-it:hover kbd { color: var(--as-label3); }
 #agy-as-ctx .as-sepl { height: .5px; background: var(--as-sep); margin: 4px 8px; }
 
@@ -796,8 +841,8 @@ body.agy-as-dragging, body.agy-as-dragging * { cursor: grabbing !important; }
 #agy-as-tip {
   position: fixed;
   z-index: 99995;
-  left: 0;
-  top: 0;
+  left: -9999px;
+  top: -9999px;
   max-width: 240px;
   padding: 5px 8px;
   border-radius: 6px;
@@ -807,11 +852,17 @@ body.agy-as-dragging, body.agy-as-dragging * { cursor: grabbing !important; }
   line-height: 1.45;
   box-shadow: 0 4px 14px rgba(0, 0, 0, .2);
   pointer-events: none;
+  visibility: hidden;
   opacity: 0;
   transform: translateY(2px);
-  transition: opacity .12s ease, transform .12s ease;
+  transition: opacity .12s ease, transform .12s ease, visibility 0s linear .12s;
 }
-#agy-as-tip.show { opacity: 1; transform: none; }
+#agy-as-tip.show {
+  visibility: visible;
+  opacity: 1;
+  transform: none;
+  transition: opacity .12s ease, transform .12s ease, visibility 0s;
+}
 #agy-as-tip b { font-weight: 600; }
 #agy-as-tip .as-k {
   margin-left: 6px;

@@ -242,6 +242,31 @@ export const DOMAdapter = {
   },
 
   /**
+   * 从原生 Antigravity 行/项目头的 React 包装组件中读取完整原生右键菜单项（确定性）
+   * 兼容函数懒加载（会话行）与静态数组（项目头）。
+   */
+  getNativeContextItems(el) {
+    if (!el || !el.isConnected) return [];
+    try {
+      const pk = Object.keys(el).find((k) => k.startsWith('__reactProps'));
+      if (pk && typeof el[pk]?.onContextMenuCapture === 'function') {
+        el[pk].onContextMenuCapture();
+      }
+      const fk = Object.keys(el).find((k) => k.startsWith('__reactFiber'));
+      let f = fk ? el[fk] : null;
+      for (let i = 0; i < 8 && f; i++) {
+        const mp = f.memoizedProps;
+        if (mp && 'items' in mp) {
+          const raw = typeof mp.items === 'function' ? mp.items() : mp.items;
+          if (Array.isArray(raw)) return raw;
+        }
+        f = f.return;
+      }
+    } catch {}
+    return [];
+  },
+
+  /**
    * 确定性抓取 Antigravity 2.0 官方侧栏虚拟列表
    * 状态映射（与原生 status 组件 1:1 对应）：
    *   attention-dot / attention-count → attention（待处理）
@@ -249,7 +274,7 @@ export const DOMAdapter = {
    *   status-loading-spinner          → running（运行中）
    *   status-unread-dot               → ready（待验收）
    */
-  scrapeAgyOfficial(nativeSlot, readySet, prevRunningSet, approvedAtMap) {
+  scrapeAgyOfficial(nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet) {
     const listRoot = nativeSlot.firstElementChild;
     const wrappers = listRoot ? [...listRoot.children] : [];
     if (!wrappers.length) return null;
@@ -265,6 +290,7 @@ export const DOMAdapter = {
     const convs = [];
     const convById = new Map();
     const liveNodeMap = new Map();
+    const liveRowElMap = new Map();
     const newConvBtnMap = new Map();
     const projHeaderBtnMap = new Map();
     const nowRunning = new Set();
@@ -357,14 +383,11 @@ export const DOMAdapter = {
       if (existing) {
         if (pid && !existing.p) existing.p = pid;
         if (isPinnedRow) existing.nativePin = true;
-        if (isSelected) {
-          openConvId = stableId;
-          readySet.delete(stableId);
-          if (existing.s === 'ready') existing.s = 'idle';
-        }
+        if (isSelected) openConvId = stableId;
         if (agoMin !== null) existing.ago = Math.min(existing.ago, agoMin);
         if (nativeIconHtml && !existing.nativeIconHtml) existing.nativeIconHtml = nativeIconHtml;
         liveNodeMap.set(stableId, link || row);
+        liveRowElMap.set(stableId, row);
         continue;
       }
 
@@ -374,8 +397,12 @@ export const DOMAdapter = {
 
       if (status === 'running') {
         nowRunning.add(stableId);
+        readyDismissedSet?.delete(stableId);
+      } else if (status === 'attention') {
+        readyDismissedSet?.delete(stableId);
       } else if (status === 'idle') {
-        if ((prevRunningSet.has(stableId) || hasUnread || readySet.has(stableId)) && !isSelected) {
+        const dismissed = Boolean(readyDismissedSet?.has(stableId));
+        if (!dismissed && (prevRunningSet.has(stableId) || hasUnread || readySet.has(stableId))) {
           status = 'ready';
           readySet.add(stableId);
         }
@@ -383,8 +410,6 @@ export const DOMAdapter = {
 
       if (isSelected) {
         openConvId = stableId;
-        readySet.delete(stableId);
-        if (status === 'ready') status = 'idle';
       }
 
       const ago = agoMin !== null ? agoMin : (status === 'running' || status === 'attention' || isSelected ? 0 : 60);
@@ -406,13 +431,14 @@ export const DOMAdapter = {
       convs.push(conv);
       convById.set(stableId, conv);
       liveNodeMap.set(stableId, clickTarget);
+      liveRowElMap.set(stableId, row);
     }
 
-    return { projects, convs, liveNodeMap, newConvBtnMap, projHeaderBtnMap, nowRunning, openConvId };
+    return { projects, convs, liveNodeMap, liveRowElMap, newConvBtnMap, projHeaderBtnMap, nowRunning, openConvId };
   },
 
   /** 通用回退抓取（用于离线测试页 test/harness.html 或原生 DOM 大改版降级） */
-  scrapeGeneric(nativeSlot, readySet, prevRunningSet, approvedAtMap) {
+  scrapeGeneric(nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet) {
     const cleanLabel = (el) => {
       const clone = el.cloneNode(true);
       clone.querySelectorAll('svg, button, [aria-hidden="true"]').forEach((n) => {
@@ -518,6 +544,7 @@ export const DOMAdapter = {
     const convs = [];
     const convByKey = new Map();
     const liveNodeMap = new Map();
+    const liveRowElMap = new Map();
     const newConvBtnMap = new Map();
     const projHeaderBtnMap = new Map();
     const nowRunning = new Set();
@@ -560,16 +587,18 @@ export const DOMAdapter = {
       if (info.hasQuestionOrAlert) status = 'attention';
       else if (info.hasSpinner) status = 'running';
 
-      if (status === 'running') nowRunning.add(stableId);
-      else if (status === 'idle' && (prevRunningSet.has(stableId) || info.hasUnreadDot || readySet.has(stableId)) && !info.isSelected) {
+      if (status === 'running') {
+        nowRunning.add(stableId);
+        readyDismissedSet?.delete(stableId);
+      } else if (status === 'attention') {
+        readyDismissedSet?.delete(stableId);
+      } else if (status === 'idle' && !readyDismissedSet?.has(stableId) && (prevRunningSet.has(stableId) || info.hasUnreadDot || readySet.has(stableId))) {
         status = 'ready';
         readySet.add(stableId);
       }
 
       if (info.isSelected) {
         openConvId = stableId;
-        readySet.delete(stableId);
-        if (status === 'ready') status = 'idle';
       }
 
       const ago = info.agoMin !== null ? info.agoMin : (status === 'running' || status === 'attention' ? 0 : 60);
@@ -590,16 +619,17 @@ export const DOMAdapter = {
       convs.push(conv);
       convByKey.set(normKey(info.title), conv);
       liveNodeMap.set(stableId, info.el);
+      liveRowElMap.set(stableId, info.el);
     }
 
-    return { projects, convs, liveNodeMap, newConvBtnMap, projHeaderBtnMap, nowRunning, openConvId };
+    return { projects, convs, liveNodeMap, liveRowElMap, newConvBtnMap, projHeaderBtnMap, nowRunning, openConvId };
   },
 
-  scrape(nativeSlot, readySet, prevRunningSet, approvedAtMap) {
+  scrape(nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet) {
     if (nativeSlot.querySelector('[data-testid="conversation-row-sidebar"], [data-testid="project-header"]')) {
-      const official = this.scrapeAgyOfficial(nativeSlot, readySet, prevRunningSet, approvedAtMap);
+      const official = this.scrapeAgyOfficial(nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet);
       if (official && (official.projects.length || official.convs.length)) return official;
     }
-    return this.scrapeGeneric(nativeSlot, readySet, prevRunningSet, approvedAtMap);
+    return this.scrapeGeneric(nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet);
   },
 };

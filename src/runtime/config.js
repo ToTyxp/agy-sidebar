@@ -41,6 +41,9 @@ export const CFG = {
 
   TOAST_MS: 2600,
   TOAST_UNDO_MS: 5000,
+  LIST_ANIM_MS: 220,           // 列表项移动 / 展开 / 跨区迁移 FLIP 过渡时长 ms
+  ATTENTION_HOLD_MS: 8000,     // 待处理会话解除待处理态后在「待处理」停留 N ms 再移出
+  READY_BLUR_DISMISS_MS: 10000, // 待验收会话查看过并在失焦 N ms 后自动移出（聚焦期间始终保留）
 
   SYNC_DEBOUNCE_MS: 180,
   POLL_MS: 4000,

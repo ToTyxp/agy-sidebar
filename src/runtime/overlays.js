@@ -1,8 +1,40 @@
-/* AGY Sidebar Runtime — Tooltip, Context Menu & Toast Overlays */
+/* AGY Sidebar Runtime — Tooltip, Context Menu (Electron Native + HTML Fallback) & Toast Overlays */
 import { CFG, clamp, esc } from './config.js';
 
+export function serializeElectronMenu(items, cbMap, prefix = 'as-mi') {
+  const out = [];
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it === '-' || it?.type === 'separator') {
+      if (out.length && out[out.length - 1].type !== 'separator') {
+        out.push({ id: `${prefix}-sep-${i}`, type: 'separator' });
+      }
+      continue;
+    }
+    if (!it || !it.label) continue;
+    const id = it.id || `${prefix}-${i}`;
+    if (Array.isArray(it.submenu) && it.submenu.length) {
+      const sub = serializeElectronMenu(it.submenu, cbMap, `${id}-sub`);
+      if (sub.length) {
+        out.push({ id, label: it.label, type: 'submenu', disabled: Boolean(it.disabled), submenu: sub });
+      }
+      continue;
+    }
+    if (typeof it.onClick === 'function') cbMap.set(id, it.onClick);
+    out.push({
+      id,
+      label: it.kbd ? `${it.label}  (${it.kbd})` : it.label,
+      type: 'normal',
+      checked: it.checked,
+      disabled: Boolean(it.disabled),
+    });
+  }
+  while (out.length && out[out.length - 1].type === 'separator') out.pop();
+  return out;
+}
+
 export function createOverlays({ getRoot, getPopEl, getCtxEl, getTipEl, isBusyForTip, onUndo }) {
-  let ctxItems = [];
+  let ctxActions = new Map();
   let tipT = null;
   let tipFor = null;
   let tipWarm = 0;
@@ -18,14 +50,58 @@ export function createOverlays({ getRoot, getPopEl, getCtxEl, getTipEl, isBusyFo
     getCtxEl()?.classList.remove('show');
   }
 
+  function renderHtmlMenu(items, prefix = 'h') {
+    const parts = [];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      if (it === '-' || it?.type === 'separator') {
+        if (parts.length && !parts[parts.length - 1].includes('as-sepl')) {
+          parts.push('<div class="as-sepl"></div>');
+        }
+        continue;
+      }
+      if (!it || !it.label) continue;
+      const key = `${prefix}-${i}`;
+      if (Array.isArray(it.submenu) && it.submenu.length) {
+        parts.push(
+          `<div class="as-it as-has-sub"><span>${esc(it.label)}</span><span class="as-sub-arrow">▸</span>` +
+          `<div class="as-sub-menu">${renderHtmlMenu(it.submenu, key)}</div></div>`
+        );
+        continue;
+      }
+      if (typeof it.onClick === 'function') ctxActions.set(key, it.onClick);
+      const cls = ['as-it'];
+      if (it.destructive) cls.push('danger');
+      if (it.disabled) cls.push('disabled');
+      parts.push(`<div class="${cls.join(' ')}" data-act="${key}"><span>${esc(it.label)}</span>${it.kbd ? `<kbd>${esc(it.kbd)}</kbd>` : ''}</div>`);
+    }
+    while (parts.length && parts[parts.length - 1].includes('as-sepl')) parts.pop();
+    return parts.join('');
+  }
+
   function showCtx(items, x, y) {
+    // 在 Antigravity Electron 客户端内优先复用原生 macOS 上下文菜单，彻底消除与系统 Copy 菜单重叠
+    if (typeof window !== 'undefined' && typeof window.electronNative?.showContextMenu === 'function') {
+      const cbMap = new Map();
+      const nativeItems = serializeElectronMenu(items, cbMap);
+      if (!nativeItems.length) return;
+      hideCtx();
+      try {
+        const p = window.electronNative.showContextMenu(nativeItems);
+        if (p && typeof p.then === 'function') {
+          p.then((clickedId) => {
+            if (clickedId && cbMap.has(clickedId)) cbMap.get(clickedId)();
+          }).catch(() => {});
+        }
+      } catch {}
+      return;
+    }
+
+    // 离线浏览器测试页（test/harness.html）回退至隔离 HTML 菜单
     const ctxEl = getCtxEl();
     if (!ctxEl) return;
-    ctxItems = items.filter((i) => i !== '-');
-    let n = 0;
-    ctxEl.innerHTML = items
-      .map((i) => (i === '-' ? '<div class="as-sepl"></div>' : `<div class="as-it" data-i="${n++}"><span>${i[0]}</span><kbd>${i[1]}</kbd></div>`))
-      .join('');
+    ctxActions = new Map();
+    ctxEl.innerHTML = renderHtmlMenu(items);
     ctxEl.classList.add('show');
     const r = ctxEl.getBoundingClientRect();
     ctxEl.style.left = Math.min(x, innerWidth - r.width - 8) + 'px';
@@ -33,10 +109,11 @@ export function createOverlays({ getRoot, getPopEl, getCtxEl, getTipEl, isBusyFo
   }
 
   function handleCtxClick(e) {
-    const it = e.target.closest('[data-i]');
-    if (!it) return;
+    const it = e.target.closest('[data-act]');
+    if (!it || it.classList.contains('disabled')) return;
+    const fn = ctxActions.get(it.dataset.act);
     hideCtx();
-    ctxItems[+it.dataset.i]?.[2]();
+    fn?.();
   }
 
   function hideTip() {
@@ -47,6 +124,10 @@ export function createOverlays({ getRoot, getPopEl, getCtxEl, getTipEl, isBusyFo
     if (tipEl && tipEl.classList.contains('show')) {
       tipWarm = Date.now() + CFG.TIP_WARM_MS;
       tipEl.classList.remove('show');
+    }
+    if (tipEl) {
+      tipEl.style.left = '-9999px';
+      tipEl.style.top = '-9999px';
     }
   }
 

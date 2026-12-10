@@ -3,7 +3,7 @@ import { CFG, DAY, clamp } from './config.js';
 import { DOMAdapter } from './adapter.js';
 import { ICONS } from './icons.js';
 import { createStateStore } from './state.js';
-import { createRenderer } from './render.js';
+import { createRenderer, flipPatch } from './render.js';
 import { createSwipeController } from './swipe.js';
 import { createDragController } from './drag.js';
 import { createOverlays } from './overlays.js';
@@ -13,14 +13,21 @@ export function createInstance() {
     projects: [],
     convs: [],
     liveNodeMap: new Map(),
+    liveRowElMap: new Map(),
     newConvBtnMap: new Map(),
     projHeaderBtnMap: new Map(),
     nowRunning: new Set(),
     openConvId: null,
   };
   const readySet = new Set();
+  const readyVisitedSet = new Set();
+  const readyDismissedSet = new Set();
+  const readyLeaveTimers = new Map();
+  let prevAttentionSet = new Set();
+  const attentionHoldMap = new Map();
   let prevRunningSet = new Set();
   const approvedAtMap = new Map();
+  let renamingConvId = null;
 
   let sidebarRoot = null;
   let nativeSlot = null;
@@ -185,6 +192,8 @@ export function createInstance() {
       pop = null;
       popSig = '';
       popEl.classList.remove('show');
+      popEl.style.left = '-9999px';
+      popEl.style.top = '-9999px';
       return;
     }
     pop.sel = clamp(pop.sel, 0, items.length - 1);
@@ -299,13 +308,22 @@ export function createInstance() {
   }
 
   function render() {
-    if (unmounted || !rootEl) return;
+    if (unmounted || !rootEl || renamingConvId) return;
     syncThemeTokens();
     syncTopbar();
     const nextScroll = renderer.renderScroll();
     if (nextScroll !== scrollSig) {
+      const hadPrev = scrollSig !== '';
       scrollSig = nextScroll;
-      rootEl.querySelector('.as-scroll').innerHTML = nextScroll;
+      const scrollEl = rootEl.querySelector('.as-scroll');
+      const allowFlip =
+        hadPrev &&
+        !S.q.trim() &&
+        !swipe.hasOpen() &&
+        !swipe.isWheelActive() &&
+        !(sw && sw.on) &&
+        !document.body.classList.contains('agy-as-dragging');
+      flipPatch(scrollEl, nextScroll, { enabled: allowFlip, durationMs: CFG.LIST_ANIM_MS });
     }
     const nextDrawer = renderer.renderDrawer();
     if (nextDrawer !== drawerSig) {
@@ -325,12 +343,105 @@ export function createInstance() {
     store.saveState();
   }
 
+  /* ---------- 待处理解除后停留 8s 再移出（防列表瞬移误点） ---------- */
+  function clearAttentionHold(id) {
+    const entry = attentionHoldMap.get(id);
+    if (entry) {
+      clearTimeout(entry.timer);
+      attentionHoldMap.delete(id);
+    }
+  }
+
+  function clearAllAttentionHolds() {
+    attentionHoldMap.forEach((entry) => clearTimeout(entry.timer));
+    attentionHoldMap.clear();
+  }
+
+  function syncAttentionHold(convs) {
+    const now = Date.now();
+    const nowAtt = new Set();
+    for (const c of convs) {
+      if (c.s === 'attention') {
+        nowAtt.add(c.id);
+        clearAttentionHold(c.id);
+        c.holdAtt = false;
+      }
+    }
+    for (const prevId of prevAttentionSet) {
+      if (nowAtt.has(prevId)) continue;
+      if (!attentionHoldMap.has(prevId)) {
+        const timer = setTimeout(() => {
+          attentionHoldMap.delete(prevId);
+          const conv = store.C(prevId);
+          if (conv) conv.holdAtt = false;
+          if (!unmounted && !nativeShown && !renamingConvId) render();
+        }, CFG.ATTENTION_HOLD_MS);
+        attentionHoldMap.set(prevId, { until: now + CFG.ATTENTION_HOLD_MS, timer });
+      }
+    }
+    for (const c of convs) {
+      if (c.s === 'attention') continue;
+      const entry = attentionHoldMap.get(c.id);
+      c.holdAtt = Boolean(entry && now < entry.until);
+    }
+    prevAttentionSet = nowAtt;
+  }
+
+  /* ---------- 待验收失焦延时移出（聚焦期间始终保留，离开后 N ms 再移出） ---------- */
+  function clearReadyLeaveTimer(id) {
+    const t = readyLeaveTimers.get(id);
+    if (t) {
+      clearTimeout(t);
+      readyLeaveTimers.delete(id);
+    }
+  }
+
+  function clearAllReadyLeaveTimers() {
+    readyLeaveTimers.forEach((t) => clearTimeout(t));
+    readyLeaveTimers.clear();
+  }
+
+  function syncReadyBlurTimers() {
+    if (unmounted) return;
+    const winFocused = document.visibilityState === 'visible' && document.hasFocus();
+    const focusedConvId = winFocused ? S.open : null;
+
+    // 清理已不在待验收集合里的历史计时器与访问标记
+    for (const id of [...readyLeaveTimers.keys()]) {
+      if (!readySet.has(id)) clearReadyLeaveTimer(id);
+    }
+    for (const id of [...readyVisitedSet]) {
+      if (!readySet.has(id)) readyVisitedSet.delete(id);
+    }
+
+    // 当前正聚焦的待验收会话：标为已查看、取消离开倒计时，聚焦期间始终留在「待验收」
+    if (focusedConvId && readySet.has(focusedConvId)) {
+      readyVisitedSet.add(focusedConvId);
+      clearReadyLeaveTimer(focusedConvId);
+    }
+
+    // 已经查看过、但此刻不再聚焦的待验收会话：启动失焦倒计时（若期间重新聚焦会自动取消）
+    for (const id of readyVisitedSet) {
+      if (!readySet.has(id) || id === focusedConvId) continue;
+      if (readyLeaveTimers.has(id)) continue;
+      const timer = setTimeout(() => {
+        readyLeaveTimers.delete(id);
+        const stillFocused = document.visibilityState === 'visible' && document.hasFocus() && S.open === id;
+        if (unmounted || stillFocused || !readySet.has(id)) return;
+        readySet.delete(id);
+        readyVisitedSet.delete(id);
+        readyDismissedSet.add(id);
+        const conv = store.C(id);
+        if (conv && conv.s === 'ready') conv.s = 'idle';
+        render();
+      }, CFG.READY_BLUR_DISMISS_MS);
+      readyLeaveTimers.set(id, timer);
+    }
+  }
+
   /* ---------- 业务动作与原生转发 ---------- */
   function openConvInNative(id) {
     S.open = id;
-    readySet.delete(id);
-    const c = store.C(id);
-    if (c && c.s === 'ready') c.s = 'idle';
     const target = live.liveNodeMap.get(id);
     if (target && target.isConnected) {
       try {
@@ -338,6 +449,7 @@ export function createInstance() {
         (link || target).click();
       } catch {}
     }
+    syncReadyBlurTimers();
     render();
   }
 
@@ -364,6 +476,9 @@ export function createInstance() {
     } else if (c.s === 'ready') {
       snap();
       readySet.delete(id);
+      readyVisitedSet.delete(id);
+      readyDismissedSet.add(id);
+      clearReadyLeaveTimer(id);
       approvedAtMap.set(id, Date.now());
       c.s = 'done';
       if (!store.isPinned(c)) {
@@ -519,38 +634,281 @@ export function createInstance() {
     render();
   }
 
-  function buildCtxItems(t) {
+  /* ---------- 原生行内重命名桥接 ---------- */
+  function commitNativeRename(convId, nextTitle, nativeRenameFn) {
+    try { nativeRenameFn(); } catch { return; }
+    requestAnimationFrame(() => {
+      const nativeRow = live.liveRowElMap?.get(convId);
+      const nativeInput = nativeRow?.querySelector('input');
+      if (!nativeInput) { scheduleSync(); return; }
+      const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+      if (setter) setter.call(nativeInput, nextTitle);
+      else nativeInput.value = nextTitle;
+      nativeInput.dispatchEvent(new Event('input', { bubbles: true }));
+      requestAnimationFrame(() => {
+        nativeInput.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true }));
+        setTimeout(() => scheduleSync(), 120);
+      });
+    });
+  }
+
+  function startInlineRename(convId, rowKey, nativeRenameFn) {
+    const c = store.C(convId);
+    if (!c || !rootEl) return;
+    const rowEl =
+      (rowKey && rootEl.querySelector(`.as-row[data-key="${CSS.escape(rowKey)}"]`)) ||
+      rootEl.querySelector(`.as-row[data-type="conv"][data-id="${CSS.escape(convId)}"]`);
+    const titleEl = rowEl?.querySelector('.as-title');
+    if (!rowEl || !titleEl) return;
+
+    renamingConvId = convId;
+    const oldTitle = c.t;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'as-rename-input';
+    input.value = oldTitle;
+    input.spellcheck = false;
+    input.autocomplete = 'off';
+
+    titleEl.style.display = 'none';
+    titleEl.parentElement.insertBefore(input, titleEl.nextSibling);
+    input.focus();
+    input.select();
+
+    let finished = false;
+    const finish = (commit) => {
+      if (finished) return;
+      finished = true;
+      const nextTitle = input.value.trim();
+      input.remove();
+      titleEl.style.display = '';
+      renamingConvId = null;
+      if (commit && nextTitle && nextTitle !== oldTitle) {
+        c.t = nextTitle;
+        commitNativeRename(convId, nextTitle, nativeRenameFn);
+      }
+      scrollSig = '';
+      render();
+    };
+
+    input.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') { ev.preventDefault(); finish(true); }
+      else if (ev.key === 'Escape') { ev.preventDefault(); finish(false); }
+    });
+    input.addEventListener('blur', () => finish(true));
+    input.addEventListener('click', (ev) => ev.stopPropagation());
+    input.addEventListener('mousedown', (ev) => ev.stopPropagation());
+    input.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+  }
+
+  /* ---------- 原生右键菜单融合（保留 100% Antigravity 原生动作） ---------- */
+  const NATIVE_LABELS = {
+    Rename: '重命名',
+    Pin: '置顶',
+    Unpin: '取消置顶',
+    'Pin This Conversation': '置顶此对话',
+    'Unpin This Conversation': '取消置顶此对话',
+    'Pin Entire Project': '置顶整个项目',
+    'Unpin Entire Project': '取消置顶整个项目',
+    'Pin Entire Workspace': '置顶整个工作区',
+    'Unpin Entire Workspace': '取消置顶整个工作区',
+    'Pin Project': '置顶项目',
+    'Unpin Project': '取消置顶项目',
+    'Pin Workspace': '置顶工作区',
+    'Unpin Workspace': '取消置顶工作区',
+    'Mark Read': '标为已读',
+    'Mark Unread': '标为未读',
+    Copy: '复制',
+    'Conversation Name': '复制会话名',
+    'Conversation ID': '复制会话 ID',
+    'Copy Trajectory ID': '复制轨迹 ID',
+    'Project Name': '复制项目名',
+    'Copy Project Name': '复制项目名',
+    'Workspace Name': '复制工作区名',
+    'Copy Workspace Name': '复制工作区名',
+    'Worktree Name': '复制 Worktree 名',
+    Fork: '派生 (Fork)',
+    'Fork in Current Folder': '在当前目录派生',
+    'Fork in New Git Worktree': '在新建 Worktree 中派生',
+    Split: '分屏',
+    'Split Right': '向右分屏',
+    'Split Down': '向下分屏',
+    'Remove from Split': '移出分屏',
+    'Replace with New': '替换为新对话',
+    'Move to Group': '移至分组',
+    'Move to Project': '移至项目',
+    'Move to Workspace': '移至工作区',
+    'New Group': '新建分组',
+    'New Project...': '新建项目…',
+    'New Workspace...': '新建工作区…',
+    'Remove from Group': '从分组移除',
+    'Remove from Project': '从项目移除',
+    'Remove from Workspace': '从工作区移除',
+    Share: '分享',
+    Stop: '停止运行',
+    Resolve: '标为已解决',
+    'Return to Inbox': '退回收件箱',
+    Snooze: '稍后提醒',
+    'Wake now': '立即唤醒',
+    More: '更多',
+    'View Debug': '查看调试信息',
+    'Open Trajectory Debug View': '查看轨迹调试视图',
+    Archive: '归档对话 (AGY)',
+    Restore: '恢复对话',
+    Delete: '删除对话',
+    'Delete Permanently': '永久删除对话',
+    'Project Settings': '项目设置',
+    'Workspace Settings': '工作区设置',
+    'Reveal in Finder': '在访达中显示',
+    'Show in File Explorer': '在文件管理器中显示',
+    'Show in File Manager': '在文件管理器中显示',
+    'Delete Project': '删除项目',
+    'Delete Workspace': '删除工作区',
+  };
+
+  function localizeLabel(label) {
+    return NATIVE_LABELS[label] || label;
+  }
+
+  function mapNativeMenuItems(rawItems, ctx) {
+    const out = [];
+    for (const it of rawItems) {
+      if (!it) continue;
+      if (it.type === 'separator') { out.push('-'); continue; }
+      if (Array.isArray(it.items) && it.items.length) {
+        out.push({
+          id: `native-${it.id || it.label}`,
+          label: localizeLabel(it.label),
+          disabled: Boolean(it.disabled),
+          submenu: mapNativeMenuItems(it.items, ctx),
+        });
+        continue;
+      }
+      if (!it.label) continue;
+      const rawClick = typeof it.onClick === 'function' ? it.onClick : null;
+      let onClick = rawClick
+        ? () => {
+            try { rawClick(); } catch {}
+            scheduleSync();
+          }
+        : undefined;
+
+      if (ctx.kind === 'conv' && it.id === 'rename' && rawClick) {
+        onClick = () => startInlineRename(ctx.id, ctx.rowKey, rawClick);
+      } else if (ctx.kind === 'conv' && it.id === 'pin' && rawClick) {
+        onClick = () => {
+          delete S.pins[ctx.id];
+          try { rawClick(); } catch {}
+          scheduleSync();
+        };
+      } else if (ctx.kind === 'conv' && it.id === 'mark-read' && rawClick) {
+        const markUnread = /unread/i.test(it.label || '');
+        onClick = () => {
+          if (markUnread) {
+            clearReadyLeaveTimer(ctx.id);
+            readyDismissedSet.delete(ctx.id);
+            readyVisitedSet.delete(ctx.id);
+            readySet.add(ctx.id);
+          } else {
+            clearReadyLeaveTimer(ctx.id);
+            readySet.delete(ctx.id);
+            readyVisitedSet.delete(ctx.id);
+            readyDismissedSet.add(ctx.id);
+          }
+          try { rawClick(); } catch {}
+          scheduleSync();
+          render();
+        };
+      }
+
+      out.push({
+        id: `native-${it.id || it.label}`,
+        label: localizeLabel(it.label),
+        disabled: Boolean(it.disabled),
+        destructive: Boolean(it.destructive || it.id === 'delete'),
+        checked: it.checked,
+        onClick,
+      });
+    }
+    return out;
+  }
+
+  function buildCtxItems(t, rowKey) {
     const items = [];
     if (t.type === 'c') {
       const c = store.C(t.id);
       if (!c) return items;
-      items.push(['打开', '↵', () => openConvInNative(c.id)]);
-      if (c.s === 'attention') items.push(['切入处理', '空格', () => approve(c.id)]);
-      if (c.s === 'ready' && store.inMain(c)) items.push(['标记已阅', '空格', () => approve(c.id)]);
+      const nativeRow = live.liveRowElMap?.get(c.id);
+      const nativeItems = mapNativeMenuItems(DOMAdapter.getNativeContextItems(nativeRow), {
+        kind: 'conv',
+        id: c.id,
+        rowKey,
+      });
+
+      if (nativeItems.length) {
+        // 先放侧栏状态快捷动作（待处理 / 待验收），再放全部原生动作 + 侧栏整理动作
+        if (c.s === 'attention') {
+          items.push({ label: '切入处理', kbd: '空格', onClick: () => approve(c.id) });
+          items.push('-');
+        } else if (c.s === 'ready' && store.inMain(c)) {
+          items.push({ label: '标记已阅', kbd: '空格', onClick: () => approve(c.id) });
+          items.push('-');
+        }
+        // 将原生的归档/删除放在最后，中间插入侧栏专属的「夹子 / 仅侧栏隐藏」
+        const tailIdx = nativeItems.findIndex((x) => x && (x.id === 'native-archive' || x.id === 'native-delete'));
+        const headNative = tailIdx >= 0 ? nativeItems.slice(0, tailIdx) : nativeItems;
+        const tailNative = tailIdx >= 0 ? nativeItems.slice(tailIdx) : [];
+        items.push(...headNative);
+        items.push('-');
+        items.push({ label: hLabel(c), kbd: 'H', onClick: () => hAction(t) });
+        items.push({ label: '仅在侧栏隐藏', kbd: 'E', onClick: () => archive(c.id) });
+        if (tailNative.length) {
+          items.push('-');
+          items.push(...tailNative);
+        }
+        return items;
+      }
+
+      // 离线测试页无原生 React 菜单时的回退项
+      items.push({ label: '打开', kbd: '↵', onClick: () => openConvInNative(c.id) });
+      if (c.s === 'attention') items.push({ label: '切入处理', kbd: '空格', onClick: () => approve(c.id) });
+      if (c.s === 'ready' && store.inMain(c)) items.push({ label: '标记已阅', kbd: '空格', onClick: () => approve(c.id) });
       items.push('-');
-      items.push([store.isPinned(c) ? '取消置顶' : '置顶', 'P', () => pin(c.id)]);
-      items.push([hLabel(c), 'H', () => hAction(t)]);
-      items.push(['本地归档', 'E', () => archive(c.id)]);
+      items.push({ label: store.isPinned(c) ? '取消置顶' : '置顶', kbd: 'P', onClick: () => pin(c.id) });
+      items.push({ label: hLabel(c), kbd: 'H', onClick: () => hAction(t) });
+      items.push({ label: '本地归档', kbd: 'E', onClick: () => archive(c.id) });
       return items;
     }
+
     const p = store.P(t.id);
     if (!p) return items;
-    if (!p.loose) items.push(['新建对话', '', () => triggerNewConvInProject(p.id)]);
+    if (!p.loose) items.push({ label: '新建对话', onClick: () => triggerNewConvInProject(p.id) });
     if (!store.isProjParked(p)) {
       const collapsed = store.modeOf(p.id) === 'collapsed';
-      items.push([collapsed ? '展开' : '收起', collapsed ? '→' : '←', () => {
-        S.modes[p.id] = collapsed ? 'active' : 'collapsed';
-        render();
-      }]);
+      items.push({
+        label: collapsed ? '展开' : '收起',
+        kbd: collapsed ? '→' : '←',
+        onClick: () => {
+          S.modes[p.id] = collapsed ? 'active' : 'collapsed';
+          render();
+        },
+      });
       const n = store.clipOf(p.id).length;
       if (n) {
-        items.push([`打开待归档夹（${n}）`, '', () => openPop(p.id, { pinned: true })]);
-        items.push(['夹子全部归档', '', () => archiveMany(store.clipOf(p.id).map((c) => c.id), '全部归档')]);
+        items.push({ label: `打开待归档夹（${n}）`, onClick: () => openPop(p.id, { pinned: true }) });
+        items.push({ label: '夹子全部隐藏归档', onClick: () => archiveMany(store.clipOf(p.id).map((c) => c.id), '全部归档') });
       }
     }
     if (!p.loose) {
       if (items.length) items.push('-');
-      items.push([store.isProjParked(p) ? '唤醒项目' : '搁置项目', 'H', () => parkProject(p.id)]);
+      items.push({ label: store.isProjParked(p) ? '唤醒项目' : '搁置项目', kbd: 'H', onClick: () => parkProject(p.id) });
+      const nativeProjBtn = live.projHeaderBtnMap?.get(p.id)?.btn;
+      const nativeProjItems = mapNativeMenuItems(DOMAdapter.getNativeContextItems(nativeProjBtn), { kind: 'proj', id: p.id });
+      if (nativeProjItems.length) {
+        items.push('-');
+        items.push(...nativeProjItems);
+      }
     }
     return items;
   }
@@ -558,15 +916,17 @@ export function createInstance() {
   /* ---------- 原生同步与视图切换 ---------- */
   function syncFromNative() {
     if (unmounted || !nativeSlot || !nativeSlot.isConnected) return;
-    const scraped = DOMAdapter.scrape(nativeSlot, readySet, prevRunningSet, approvedAtMap);
+    const scraped = DOMAdapter.scrape(nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet);
+    syncAttentionHold(scraped.convs);
     live = scraped;
     prevRunningSet = scraped.nowRunning;
     if (scraped.openConvId && scraped.openConvId !== S.open) {
       S.open = scraped.openConvId;
       if (S.sel && !S.sel.endsWith(':' + scraped.openConvId)) S.sel = null;
     }
+    syncReadyBlurTimers();
     autoArchive();
-    if (!(sw && sw.on) && !swipe.isWheelActive() && !nativeShown) render();
+    if (!(sw && sw.on) && !swipe.isWheelActive() && !nativeShown && !renamingConvId) render();
   }
 
   function scheduleSync() {
@@ -637,15 +997,21 @@ export function createInstance() {
     });
 
     on(rootEl, 'contextmenu', (e) => {
+      if (e.target.closest('input, textarea')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.stopImmediatePropagation();
       const r = e.target.closest('[data-key]');
       const t = targetOf(r);
       if (!t) return;
-      e.preventDefault();
       S.sel = r.dataset.key;
       lastIdx = rowsList().indexOf(r);
-      render();
-      overlays.showCtx(buildCtxItems(t), e.clientX, e.clientY);
-    });
+      overlays.showCtx(buildCtxItems(t, r.dataset.key), e.clientX, e.clientY);
+    }, { capture: true });
+
+    on(window, 'focus', syncReadyBlurTimers);
+    on(window, 'blur', syncReadyBlurTimers);
+    on(document, 'visibilitychange', syncReadyBlurTimers);
 
     on(ctxEl, 'click', overlays.handleCtxClick);
 
@@ -995,6 +1361,8 @@ export function createInstance() {
 
   function unmount() {
     unmounted = true;
+    clearAllAttentionHolds();
+    clearAllReadyLeaveTimers();
     clearTimeout(retryTimer);
     clearTimeout(syncTimer);
     clearTimeout(popHoverT);
@@ -1018,7 +1386,7 @@ export function createInstance() {
     const layout = DOMAdapter.findNativeLayout();
     if (!layout) return { ok: false, reason: '未找到左侧原生侧栏（需包含 New Conversation / Projects）', diag };
     const theme = DOMAdapter.sampleTheme(layout.sidebarRoot);
-    const scraped = layout.nativeSlot ? DOMAdapter.scrape(layout.nativeSlot, readySet, prevRunningSet, approvedAtMap) : null;
+    const scraped = layout.nativeSlot ? DOMAdapter.scrape(layout.nativeSlot, readySet, prevRunningSet, approvedAtMap, readyDismissedSet) : null;
     return {
       ok: Boolean(layout.nativeSlot),
       mounted: Boolean(document.getElementById(CFG.ROOT_ID)),
