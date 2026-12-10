@@ -1,0 +1,28 @@
+{
+  "name": "agy-sidebar",
+  "version": "0.1.0",
+  "description": "Non-invasive CDP-injected enhanced sidebar for Antigravity desktop (attention triage, 12h cold glass, clip buffer, swipe gestures).",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "bin": {
+    "agy-sidebar": "./cli.mjs"
+  },
+  "scripts": {
+    "launch": "node cli.mjs launch --inject",
+    "inject": "node cli.mjs inject",
+    "watch": "node cli.mjs watch",
+    "remove": "node cli.mjs remove",
+    "inspect": "node cli.mjs inspect",
+    "test": "node --test test/unit.test.mjs"
+  },
+  "keywords": [
+    "antigravity",
+    "sidebar",
+    "cdp",
+    "electron",
+    "productivity"
+  ]
+}

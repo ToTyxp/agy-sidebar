@@ -1,0 +1,245 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AGY Sidebar — Offline Test Harness</title>
+<style>
+  :root {
+    --bg-app: #ffffff;
+    --bg-side: #f3f3f6;
+    --text: #1c1c1e;
+    --text2: #636366;
+    --text3: #8e8e93;
+    --sep: rgba(0, 0, 0, 0.08);
+    --hover: rgba(0, 0, 0, 0.045);
+    --active: rgba(0, 0, 0, 0.085);
+    --btn-bg: rgba(0, 0, 0, 0.06);
+  }
+  :root[data-theme="dark"] {
+    --bg-app: #1c1c1e;
+    --bg-side: #252529;
+    --text: #f2f2f7;
+    --text2: #aeaeb2;
+    --text3: #8e8e93;
+    --sep: rgba(255, 255, 255, 0.09);
+    --hover: rgba(255, 255, 255, 0.06);
+    --active: rgba(255, 255, 255, 0.11);
+    --btn-bg: rgba(255, 255, 255, 0.08);
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; font: 13px/1.35 -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif; color: var(--text); background: var(--bg-app); }
+  .shell { display: flex; height: 100vh; overflow: hidden; }
+
+  aside.native-sidebar {
+    width: 280px;
+    flex: none;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg-side);
+    border-right: 1px solid var(--sep);
+    height: 100%;
+  }
+  .native-top { padding: 10px 8px 6px; flex: none; }
+  .win-bar { display: flex; align-items: center; gap: 8px; padding: 2px 6px 12px; color: var(--text2); }
+  .dots { display: flex; gap: 7px; margin-right: 6px; }
+  .dots i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+  .dots i:nth-child(1) { background: #ff5f57; }
+  .dots i:nth-child(2) { background: #febc2e; }
+  .dots i:nth-child(3) { background: #28c840; }
+  .top-btn {
+    display: flex; align-items: center; gap: 8px; width: 100%; height: 30px;
+    padding: 0 10px; border: 0; border-radius: 7px; background: transparent;
+    color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  }
+  .top-btn.pill { background: var(--btn-bg); margin-bottom: 3px; }
+  .top-btn:hover { background: var(--hover); }
+
+  .native-slot-wrap { position: relative; flex: 1 1 0%; min-height: 0; }
+  .native-scroll {
+    height: 100%;
+    overflow-y: auto;
+    padding: 4px 8px 12px;
+  }
+  .native-sec {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 8px 4px; font-size: 11.5px; font-weight: 500; color: var(--text3);
+  }
+  .native-row {
+    display: flex; align-items: center; gap: 7px;
+    height: 30px; padding: 0 8px; border-radius: 6px;
+    color: var(--text); cursor: pointer; font-size: 13px;
+  }
+  .native-row:hover { background: var(--hover); }
+  .native-row[aria-selected="true"] { background: var(--active); }
+  .native-row.conv-indent { padding-left: 16px; }
+  .native-row .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .native-row .ago { flex: none; font-size: 11.5px; color: var(--text3); }
+  .native-proj {
+    display: flex; align-items: center; gap: 7px;
+    height: 30px; padding: 0 8px; margin-top: 4px;
+    border-radius: 6px; color: var(--text2); cursor: pointer;
+  }
+  .native-proj:hover { background: var(--hover); }
+  .native-proj .lbl { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .native-proj .add-btn { border: 0; background: none; color: var(--text3); cursor: pointer; padding: 2px 4px; border-radius: 4px; }
+  .native-proj .add-btn:hover { background: var(--active); color: var(--text); }
+
+  @keyframes agentStateDot { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  @keyframes agentStateCaret { 0%, 100% { opacity: .25; } 50% { opacity: 1; } }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .animate-spin { animation: spin 1s linear infinite; }
+
+  .native-bottom {
+    flex: none;
+    padding: 8px;
+    border-top: 1px solid var(--sep);
+  }
+
+  main.stage {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    padding: 24px 32px;
+    gap: 16px;
+    overflow: auto;
+  }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .toolbar button {
+    border: 1px solid var(--sep); background: var(--bg-side); color: var(--text);
+    border-radius: 6px; padding: 5px 12px; font: inherit; cursor: pointer;
+  }
+  .chat-box {
+    margin-top: auto;
+    border: 1px solid var(--sep);
+    border-radius: 10px;
+    padding: 10px;
+    background: var(--bg-side);
+  }
+  .chat-box textarea {
+    width: 100%; height: 64px; border: 0; outline: 0; resize: none;
+    background: transparent; color: var(--text); font: inherit;
+  }
+  .log { font-family: ui-monospace, Menlo, monospace; font-size: 12px; color: var(--text2); background: var(--bg-side); padding: 10px 12px; border-radius: 8px; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="native-sidebar" id="native-sidebar">
+    <div class="native-top">
+      <div class="win-bar">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <span>◫</span><span>←</span><span>→</span><span>⌕</span>
+      </div>
+      <button class="top-btn pill" type="button">+ New Conversation</button>
+      <button class="top-btn" type="button">◔ Automations</button>
+      <button class="top-btn pill" type="button">⊞ Plugins</button>
+    </div>
+
+    <div class="native-slot-wrap">
+      <div class="native-scroll" id="native-scroll">
+        <div class="native-sec"><span>Pinned</span></div>
+        <div class="native-row" role="button" data-conversation-id="conv-sidebar-spec" aria-selected="true">
+          <span class="lbl">Sidebar Interaction Spec</span>
+          <span class="ago">1m</span>
+        </div>
+
+        <div class="native-sec"><span>Projects</span></div>
+
+        <div class="native-proj" role="treeitem" data-project-id="proj-web">
+          <svg data-icon="folder" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2 4.5c0-.6.4-1 1-1h3.2l1.3 1.4H13c.6 0 1 .4 1 1v5.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+          <span class="lbl">acme-web</span>
+          <button class="add-btn" type="button" aria-label="New Conversation in acme-web">+</button>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-auth" data-status="attention" data-hint="等待你确认方案">
+          <span class="lbl">OAuth PKCE Callback Refactor</span>
+          <svg data-icon="question" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3"><circle cx="8" cy="8" r="6"/><path d="M6.6 6.2a1.5 1.5 0 1 1 2.2 1.3c-.5.3-.8.6-.8 1.2"/><circle cx="8" cy="11.2" r=".6" fill="currentColor"/></svg>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-design">
+          <span class="lbl">Dark Mode Contrast Audit</span><span class="ago">45m</span>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-legacy">
+          <span class="lbl">Remove Legacy Polyfills</span><span class="ago">2d</span>
+        </div>
+
+        <div class="native-proj" role="treeitem" data-project-id="proj-cli">
+          <svg data-icon="folder" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2 4.5c0-.6.4-1 1-1h3.2l1.3 1.4H13c.6 0 1 .4 1 1v5.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+          <span class="lbl">devtools-cli</span>
+          <button class="add-btn" type="button" aria-label="New Conversation in devtools-cli">+</button>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-runner" data-status="running">
+          <span class="lbl">Parallel Task Runner Benchmark</span>
+          <svg class="animate-spin" width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="6" opacity=".25"/><path d="M8 2a6 6 0 0 1 6 6"/></svg>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-ready" data-status="ready">
+          <span class="lbl">Update Release Changelog Script</span><span class="ago">18m</span>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-old1">
+          <span class="lbl">CLI Help Formatting</span><span class="ago">18h</span>
+        </div>
+
+        <div class="native-proj" role="treeitem" data-project-id="proj-docs">
+          <svg data-icon="folder" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M2 4.5c0-.6.4-1 1-1h3.2l1.3 1.4H13c.6 0 1 .4 1 1v5.8c0 .6-.4 1-1 1H3c-.6 0-1-.4-1-1V4.5Z"/></svg>
+          <span class="lbl">docs-site</span>
+          <button class="add-btn" type="button" aria-label="New Conversation in docs-site">+</button>
+        </div>
+        <div class="native-row conv-indent" role="button" data-conversation-id="conv-docs1">
+          <span class="lbl">API Reference Sidebar Layout</span><span class="ago">5d</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="native-bottom">
+      <button class="top-btn" type="button">⚙ Settings</button>
+    </div>
+  </aside>
+
+  <main class="stage">
+    <h2 id="active-title" style="margin:0">Sidebar Interaction Spec</h2>
+    <div class="toolbar">
+      <button type="button" id="btn-mount">注入增强侧栏</button>
+      <button type="button" id="btn-unmount">卸载还原原生</button>
+      <button type="button" id="btn-theme">切换浅色 / 深色</button>
+      <button type="button" id="btn-toggle-native">切换原版视图</button>
+    </div>
+    <div class="log" id="click-log">提示：请通过本地静态服务打开本页（例如 python3 -m http.server 8787 后访问 /test/harness.html）</div>
+    <div class="chat-box">
+      <textarea id="chat-input" placeholder="模拟聊天输入框（聚焦此处按 h / e / p / 空格，不应触发侧栏快捷键）"></textarea>
+    </div>
+  </main>
+</div>
+
+<script type="module">
+  import { installGlobalApi } from '../src/runtime/index.js';
+  installGlobalApi(window);
+
+  window.__nativeClicks = [];
+  document.getElementById('native-scroll').addEventListener('click', (e) => {
+    const row = e.target.closest('.native-row');
+    if (!row) return;
+    document.querySelectorAll('.native-row').forEach((r) => r.setAttribute('aria-selected', 'false'));
+    row.setAttribute('aria-selected', 'true');
+    const title = row.querySelector('.lbl')?.textContent || '';
+    const id = row.getAttribute('data-conversation-id') || '';
+    window.__nativeClicks.push({ id, title });
+    document.getElementById('active-title').textContent = title;
+    document.getElementById('click-log').textContent = `原生行收到点击转发: ${title} (${id})，累计 ${window.__nativeClicks.length} 次`;
+  });
+
+  async function mountHarness() {
+    const css = await fetch('../src/styles/sidebar.css').then((r) => r.text());
+    window.__agySidebar.mount(css);
+  }
+
+  document.getElementById('btn-mount').onclick = () => mountHarness();
+  document.getElementById('btn-unmount').onclick = () => window.__agySidebar?.unmount();
+  document.getElementById('btn-toggle-native').onclick = () => window.__agySidebar?.toggleNative();
+  document.getElementById('btn-theme').onclick = () => {
+    const cur = document.documentElement.dataset.theme;
+    document.documentElement.dataset.theme = cur === 'dark' ? 'light' : 'dark';
+    if (window.__agySidebar && document.getElementById('agy-as-root')) mountHarness();
+  };
+</script>
+</body>
+</html>
